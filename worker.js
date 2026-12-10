@@ -1,17 +1,6 @@
 // Torneo Commander: API minima per classifica pubblica + serate protette da password.
 // KV binding: DB.  Secret: ADMIN_PASSWORD.
-const SEED = [{
-  id: 'seed-1', ts: 1, date: '2026-12-03', name: 'Serata a due turni', noFinal: true, rounds: 2, champion: 'Billy',
-  standings: [
-    {name: 'Billy', pts: 8, wins: 0, bonus: 0, rank: 1, finalist: false, finalPos: 1},
-    {name: 'Andy', pts: 7, wins: 0, bonus: 0, rank: 2, finalist: false, finalPos: null},
-    {name: 'Luca', pts: 7, wins: 0, bonus: 0, rank: 2, finalist: false, finalPos: null},
-    {name: 'Mazzu', pts: 7, wins: 0, bonus: 0, rank: 2, finalist: false, finalPos: null},
-    {name: 'Rizz', pts: 7, wins: 0, bonus: 0, rank: 2, finalist: false, finalPos: null},
-    {name: 'Maestro', pts: 6, wins: 0, bonus: 0, rank: 6, finalist: false, finalPos: null},
-    {name: 'Matte', pts: 4, wins: 0, bonus: 0, rank: 7, finalist: false, finalPos: null}
-  ]
-}];
+
 
 const json = (obj, status = 200) => new Response(JSON.stringify(obj), {
   status, headers: {'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store'}
@@ -29,7 +18,7 @@ async function isAdmin(req, env) {
 }
 
 async function load(env) {
-  return (await env.DB.get('state', 'json')) || {rev: 0, history: SEED, tour: null, roster: []};
+  return (await env.DB.get('state', 'json')) || {rev: 0, history: [], tour: null, roster: []};
 }
 
 export default {

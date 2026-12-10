@@ -258,6 +258,14 @@ body .timer.over.end button.pri{background:var(--accent)!important;color:var(--a
 body.big .timer.over .time{font-size:min(28vw,26vh);text-align:center;line-height:.92;scale:1 1.08;transform-origin:center}
 body.big .timer.over .time span{display:block}
 @media (max-width:600px){.timer.over .time{font-size:2.3rem}}
+
+#edit{width:min(760px,96vw);max-height:90vh;overflow:auto}
+.erows{margin-top:1rem;display:grid;gap:.4rem}
+.erows+.row{margin-top:.7rem}
+.erow{display:grid;grid-template-columns:1fr 4rem repeat(4,3.1rem) 2.2rem;gap:.35rem;align-items:center}
+.erow input{padding:.3em .4em;text-align:center}
+.erow input.en{text-align:left;padding-left:.6em}
+@media (max-width:600px){.erow{grid-template-columns:repeat(5,1fr) 2.2rem}.erow input.en{grid-column:1/-1}.erow button{grid-column:6}}
 </style>
 </head>
 <body>
@@ -289,6 +297,7 @@ body.big .timer.over .time span{display:block}
 
 <main id="app"></main>
 <input type="file" id="importFile" accept="application/json" hidden>
+<dialog id="edit"></dialog>
 <dialog id="login"><form id="loginForm"><h2 id="loginT">Accesso</h2><p class="small muted" id="loginMsg"></p>
 <label for="loginPw">Password</label><input id="loginPw" type="password" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" required>
 <div class="row" style="margin-top:.8rem"><button class="pri" type="submit">Entra</button><button type="button" id="loginX" class="ghost">Annulla</button></div></form></dialog>
@@ -364,7 +373,7 @@ function load() {
 }
 let S = load();
 let view = 'albo';
-let histSort = 'titles';
+let histSort = 'titles', histYear = 'all', EDIT = null;
 const ADMKEY = 'mtg-admin';
 let PUB = {history: [], err: false}, ADMIN = false, REV = 0, LASTPUSH = '', pushT = null, pushing = false;
 const HIST = () => ADMIN ? S.history : PUB.history;
@@ -376,13 +385,10 @@ function setSync(t, bad) { const el = $('#sync'); if (el) { el.textContent = t; 
 const LOCALHOST = location.protocol === 'file:' || ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
 let REMOTE = true;
 const LOCAL_PASS = 'prova';
-const SEED_HISTORY = [{id: 'seed-1', ts: 1, date: '2026-12-03', name: 'Serata a due turni', noFinal: true, rounds: 2, champion: 'Billy',
-  standings: [['Billy', 8, 1, 1], ['Andy', 7, 2], ['Luca', 7, 2], ['Mazzu', 7, 2], ['Rizz', 7, 2], ['Maestro', 6, 6], ['Matte', 4, 7]]
-    .map(([name, pts, rank, fp]) => ({name, pts, wins: 0, bonus: 0, rank, finalist: false, finalPos: fp || null}))}];
 function localApi(path, opt) {
   const K = 'mtg-localserver';
   let st; try { st = JSON.parse(localStorage.getItem(K)); } catch {}
-  st = st || {rev: 0, history: SEED_HISTORY, tour: null};
+  st = st || {rev: 0, history: [], tour: null};
   if (path === '/api/state') return {status: 200, j: {history: st.history}};
   if (pass() !== LOCAL_PASS) return {status: 401, j: {error: 'password'}};
   if (!opt.method || opt.method === 'GET') return {status: 200, j: st};
@@ -542,22 +548,27 @@ function archiveNight() {
   S.history.push({
     id: uid(), ts: Date.now(), date: t.date || today(), name: t.name.trim(), noFinal: true,
     rounds: t.rounds.filter(r => r.closed).length, champion: st.filter(x => x.rank === 1).map(x => x.name).join(' · '),
-    standings: st.map(x => ({name: x.name, pts: x.pts, wins: x.wins, bonus: 0, rank: x.rank, finalist: false, finalPos: x.rank === 1 ? 1 : null}))
+    standings: st.map(x => ({name: x.name, pts: x.pts, wins: x.wins, bonus: 0, rank: x.rank, finalist: false, finalPos: x.rank === 1 ? 1 : null, places: x.per.filter(Boolean).map(q => q.pos)}))
   });
   sortHistory(); rosterFromHistory(); S.tour = newTour(t.players.map(p => p.name)); save(); view = 'albo'; render(); window.scrollTo(0, 0);
 }
 const sortHistory = () => S.history.sort(byDate);
 
-function histAgg(sort = histSort) {
+function histAgg(sort = histSort, year = histYear) {
   const m = new Map();
-  for (const h of HIST()) for (const s of h.standings) {
-    const k = s.name.trim().toLowerCase();
-    const x = m.get(k) || {name: s.name, pts: 0, wins: 0, nights: 0, titles: 0};
-    x.name = s.name; x.pts += s.pts; x.wins += s.wins; x.nights++;
-    if (s.finalPos === 1) x.titles++;
-    m.set(k, x);
+  for (const h of HIST()) {
+    if (year !== 'all' && h.date.slice(0, 4) !== year) continue;
+    for (const s of h.standings) {
+      const k = s.name.trim().toLowerCase();
+      const x = m.get(k) || {name: s.name, pts: 0, nights: 0, titles: 0, p: [0, 0, 0, 0]};
+      x.name = s.name; x.pts += s.pts; x.nights++;
+      if (s.finalPos === 1) x.titles++;
+      if (Array.isArray(s.places)) s.places.forEach(q => { x.p[Math.min(Math.max(q, 1), 4) - 1]++; });
+      else x.p[0] += s.wins || 0;
+      m.set(k, x);
+    }
   }
-  const arr = [...m.values()].map(x => ({...x, avg: x.nights ? x.pts / x.nights : 0}));
+  const arr = [...m.values()].map(x => ({...x, wins: x.p[0], avg: x.nights ? x.pts / x.nights : 0}));
   const key = ['titles', 'pts', 'avg', 'wins'].includes(sort) ? sort : 'titles';
   const chain = {titles: ['titles', 'pts'], pts: ['pts', 'titles'], avg: ['avg', 'titles'], wins: ['wins', 'titles', 'pts']}[key];
   const cmp = (a, b) => { for (const c of chain) if (a[c] !== b[c]) return b[c] - a[c]; return a.name.localeCompare(b.name); };
@@ -591,7 +602,7 @@ function vAlbo0() {
       ${ADMIN ? '<div class="cta"><button class="pri" data-nav="torneo">Inizia il torneo</button></div>' : ''}</section>`;
   } else {
     const k = h.champion.trim().toLowerCase();
-    const a = histAgg('titles').find(x => x.name.trim().toLowerCase() === k) || {titles: 1, nights: 1};
+    const a = histAgg('titles', 'all').find(x => x.name.trim().toLowerCase() === k) || {titles: 1, nights: 1};
     const second = h.noFinal ? null : (h.standings.find(s => s.finalPos === 2) || {}).name;
     hero = `<section class="hero">${sparks()}<div class="kicker">Campione in carica</div>${CROWN}
       <div class="champ">${esc(h.champion)}</div>
@@ -601,25 +612,28 @@ function vAlbo0() {
   }
   if (!HIST().length) return hero;
 
-  const agg = histAgg();
-  const sorts = [['titles', 'Titoli'], ['pts', 'Punti totali'], ['avg', 'Media punti'], ['wins', 'Vittorie']];
+  const agg = histAgg(histSort, histYear);
+  if (!agg.length) return hero;
+  const sorts = [['titles', 'Titoli'], ['pts', 'Punti totali'], ['avg', 'Media punti'], ['wins', 'Primi posti']];
+  const years = [...new Set(HIST().map(h => h.date.slice(0, 4)))].sort().reverse();
+  if (histYear !== 'all' && !years.includes(histYear)) histYear = 'all';
   const valOf = x => ({titles: x.titles, pts: x.pts, avg: x.avg.toFixed(1), wins: x.wins}[histSort]);
-  const unit = {titles: 'titoli', pts: 'punti', avg: 'media', wins: 'vittorie'}[histSort];
+  const unit = {titles: 'titoli', pts: 'punti', avg: 'media', wins: 'primi posti'}[histSort];
   const pod = agg.slice(0, 3);
   const order = [[1, 'p2'], [0, 'p1'], [2, 'p3']].filter(([i]) => pod[i]);
   return hero + `
     <div class="card"><div class="row between"><h2>Classifica storica</h2>
-      <div style="min-width:12rem"><label for="hsort">Ordina per</label><select id="hsort">${sorts.map(([k, l]) => `<option value="${k}" ${histSort === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div></div>
+      <div class="row" style="align-items:flex-end"><div style="min-width:8rem"><label for="hyear">Anno</label><select id="hyear"><option value="all">Sempre</option>${years.map(y => `<option value="${y}" ${histYear === y ? 'selected' : ''}>${y}</option>`).join('')}</select></div><div style="min-width:12rem"><label for="hsort">Ordina per</label><select id="hsort">${sorts.map(([k, l]) => `<option value="${k}" ${histSort === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div></div></div>
       <div class="podium">${order.map(([i, cls]) => `<div class="pod ${cls}"><div class="v">${pod[i].rank}°</div><div class="n">${esc(pod[i].name)}</div><div class="m">${valOf(pod[i])}</div><div class="v">${unit}</div></div>`).join('')}</div>
-      <div class="scroll"><table><thead><tr><th>#</th><th>Giocatore</th><th>Titoli</th><th>Serate</th><th>Vitt.</th><th>Media</th><th>Punti</th></tr></thead><tbody>
-      ${agg.map(x => `<tr class="${x.rank === 1 ? 'first' : ''}"><td>${x.rank}</td><td>${esc(x.name)}</td><td>${x.titles}</td><td>${x.nights}</td><td>${x.wins}</td><td>${x.avg.toFixed(1)}</td><td class="pts">${x.pts}</td></tr>`).join('')}
+      <div class="scroll"><table><thead><tr><th>#</th><th>Giocatore</th><th>Titoli</th><th>Serate</th><th>1°</th><th>2°</th><th>3°</th><th>4°</th><th>Media</th><th>Punti</th></tr></thead><tbody>
+      ${agg.map(x => `<tr class="${x.rank === 1 ? 'first' : ''}"><td>${x.rank}</td><td>${esc(x.name)}</td><td>${x.titles}</td><td>${x.nights}</td>${x.p.map(v => `<td>${v}</td>`).join('')}<td>${x.avg.toFixed(1)}</td><td class="pts">${x.pts}</td></tr>`).join('')}
       </tbody></table></div></div>
     <div class="card"><h2>Albo delle serate</h2>${HIST().map(h => {
       const fin = h.noFinal ? [] : h.standings.filter(s => s.finalPos).sort((a, b) => a.finalPos - b.finalPos);
       return `<div class="hist-item"><div><strong>${esc(h.name || 'Serata')}</strong> <span class="muted small">· ${fmtDate(h.date)}</span>
         <div class="small">Campione: <span style="color:var(--gold);font-weight:600">${esc(h.champion)}</span></div>
         <div class="small muted">${h.noFinal ? `${h.rounds} ${h.rounds === 1 ? 'turno' : 'turni'}: ` + h.standings.map(s => `${esc(s.name)} ${s.pts}`).join(' · ') : 'Finale: ' + fin.map(s => `${s.finalPos}° ${esc(s.name)}`).join(' · ')}</div></div>
-        ${ADMIN ? `<button class="sm danger ghost" data-act="histdel" data-id="${h.id}">Elimina</button>` : ''}</div>`;
+        ${ADMIN ? `<div class="row"><button class="sm ghost" data-act="histedit" data-id="${h.id}">Modifica</button><button class="sm danger ghost" data-act="histdel" data-id="${h.id}">Elimina</button></div>` : ''}</div>`;
     }).join('')}</div>`;
 }
 
@@ -802,6 +816,7 @@ document.addEventListener('click', e => {
   else if (a === 'qualify') { const g = standings().cutTie || []; g.forEach(x => t.tbk[x.id] = x.id === b.dataset.id ? 1 : 0); save(); render(); }
   else if (a === 'drawcut') { const g = standings().cutTie || []; shuffle(g).forEach((x, i) => t.tbk[x.id] = g.length - i); save(); render(); }
   else if (a === 'archive') { if (allClosed() && !standings().cutTie) archiveNight(); }
+  else if (a === 'histedit') openEdit(b.dataset.id);
   else if (a === 'histdel') { if (confirm('Eliminare questa serata dall\'albo?')) { S.history = S.history.filter(h => h.id !== b.dataset.id); save(); render(); } }
   else if (a === 'export') exportData();
   else if (a === 'pubpull') { pullAdmin().then(() => { render(); setSync('● salvato'); }).catch(() => setSync('● offline', true)); }
@@ -824,6 +839,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id
 document.addEventListener('change', e => {
   const el = e.target;
   if (el.id === 'hsort') { histSort = el.value; render(); return; }
+  if (el.id === 'hyear') { histYear = el.value; render(); return; }
   const f = el.dataset.f; if (!f) return;
   const t = S.tour;
   if (f === 'tname') t.name = el.value;
@@ -884,6 +900,53 @@ $('#loginForm').addEventListener('submit', async e => {
   } catch (err) { ADMIN = false; localStorage.removeItem(ADMKEY); msg.textContent = err.message === 'nopass' ? 'Manca ADMIN_PASSWORD sul server.' : 'Server non raggiungibile.'; return; }
   $('#login').close(); render(); setSync('● salvato'); updateTimer(); window.scrollTo(0, 0);
   if (REV === 0) pushAdmin();
+});
+
+/* ---------- modifica di una serata ---------- */
+const cnt = (s, k) => Array.isArray(s.places) ? s.places.filter(q => Math.min(q, 4) === k).length : (k === 1 ? (s.wins || 0) : 0);
+function openEdit(id) {
+  const h = S.history.find(x => x.id === id); if (!h) return;
+  EDIT = {id, date: h.date, name: h.name || '', rounds: h.rounds || 2,
+    rows: h.standings.map(s => ({name: s.name, pts: s.pts, c: [1, 2, 3, 4].map(k => cnt(s, k))}))};
+  drawEdit(); $('#edit').showModal();
+}
+function drawEdit() {
+  const e = EDIT;
+  $('#edit').innerHTML = `<form id="editForm"><h2>Modifica serata</h2>
+    <div class="grid fields"><div><label for="e-date">Data</label><input id="e-date" type="date" value="${esc(e.date)}"></div>
+      <div><label for="e-name">Nome</label><input id="e-name" maxlength="50" value="${esc(e.name)}"></div>
+      <div><label for="e-rounds">Turni</label><input id="e-rounds" type="number" min="1" max="6" value="${e.rounds}"></div></div>
+    <div class="erows">${e.rows.map((r, i) => `<div class="erow"><input class="en" data-e="name" data-i="${i}" value="${esc(r.name)}" placeholder="Nome" aria-label="Nome">
+      <input data-e="pts" data-i="${i}" type="number" inputmode="numeric" value="${r.pts}" placeholder="pt" aria-label="Punti">
+      ${r.c.map((v, k) => `<input data-e="c${k}" data-i="${i}" type="number" min="0" inputmode="numeric" value="${v || ''}" placeholder="${k + 1}°" aria-label="Volte ${k + 1}°">`).join('')}
+      <button type="button" class="sm ghost" data-ed2="del" data-i="${i}" aria-label="Togli riga">×</button></div>`).join('')}</div>
+    <div class="row"><button type="button" class="sm ghost" data-ed2="add">Aggiungi riga</button></div>
+    <div class="row" style="margin-top:1rem"><button class="pri" type="submit">Salva</button><button type="button" class="ghost" data-ed2="cancel">Annulla</button></div></form>`;
+}
+$('#edit').addEventListener('input', e => {
+  const t = e.target, i = +t.dataset.i, k = t.dataset.e;
+  if (t.id === 'e-date') EDIT.date = t.value; else if (t.id === 'e-name') EDIT.name = t.value; else if (t.id === 'e-rounds') EDIT.rounds = +t.value || 1;
+  else if (k === 'name') EDIT.rows[i].name = t.value;
+  else if (k === 'pts') EDIT.rows[i].pts = parseInt(t.value, 10) || 0;
+  else if (k && k[0] === 'c') EDIT.rows[i].c[+k[1]] = Math.max(0, parseInt(t.value, 10) || 0);
+});
+$('#edit').addEventListener('click', e => {
+  const b = e.target.closest('[data-ed2]'); if (!b) return;
+  if (b.dataset.ed2 === 'cancel') $('#edit').close();
+  else if (b.dataset.ed2 === 'add') { EDIT.rows.push({name: '', pts: 0, c: [0, 0, 0, 0]}); drawEdit(); }
+  else if (b.dataset.ed2 === 'del') { EDIT.rows.splice(+b.dataset.i, 1); drawEdit(); }
+});
+$('#edit').addEventListener('submit', e => {
+  e.preventDefault();
+  const h = S.history.find(x => x.id === EDIT.id), rows = EDIT.rows.filter(r => r.name.trim());
+  if (!h || !rows.length) return;
+  rows.sort((a, b) => b.pts - a.pts);
+  const st = rows.map(r => ({name: r.name.trim(), pts: r.pts, wins: r.c[0], bonus: 0, rank: 0, finalist: false, finalPos: null,
+    places: r.c.flatMap((n, k) => Array(n).fill(k + 1))}));
+  st.forEach((x, i) => { x.rank = i > 0 && x.pts === st[i-1].pts ? st[i-1].rank : i + 1; if (x.rank === 1) x.finalPos = 1; });
+  Object.assign(h, {date: EDIT.date || h.date, name: EDIT.name.trim(), rounds: EDIT.rounds, noFinal: true, standings: st,
+    champion: st.filter(x => x.rank === 1).map(x => x.name).join(' · ')});
+  sortHistory(); rosterFromHistory(); save(); $('#edit').close(); render();
 });
 function exportData() {
   const blob = new Blob([JSON.stringify(S, null, 1)], {type: 'application/json'});
