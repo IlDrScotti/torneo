@@ -244,6 +244,14 @@ table.nar th,table.nar td{padding-right:2rem}
 .rp button.x{padding:.2em .6em;border-left:1px solid var(--line);opacity:.7}
 .rp.on{background:var(--accent);border-color:var(--accent)}
 .rp.on button{color:var(--accent-ink)}
+.rp button:hover,.rp button:focus-visible{background:transparent;color:inherit;border-color:transparent;filter:brightness(1.15)}
+.rp:not(.on):hover{border-color:var(--accent)}
+.rp.on button:hover,.rp.on button:focus-visible{color:var(--accent-ink);background:transparent}
+[data-theme="ed2"] .rp button:hover{background:transparent;color:inherit}
+[data-theme="ed2"] .rp.on button:hover{color:var(--accent-ink)}
+[data-theme="ed2"] .rp button{color:var(--ink)}
+[data-theme="ed2"] .rp.on{background:var(--ink);border-color:var(--ink)}
+[data-theme="ed2"] .rp.on button,[data-theme="ed2"] .rp.on button:hover,[data-theme="ed2"] .rp.on button:focus-visible{color:var(--paper)}
 .row button.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
 .ck{display:flex;gap:.5rem;align-items:center;margin:0;font:400 .9rem var(--sans);letter-spacing:0;text-transform:none;color:var(--text)}
 .rp button:disabled{opacity:1;cursor:default}
