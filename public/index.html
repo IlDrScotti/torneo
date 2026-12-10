@@ -65,8 +65,18 @@ body[data-view="albo"] .timer:not(.run):not(.end){display:none}
 .timer.end button{color:var(--deep);border-color:var(--deep)}
 .timer.end button.pri{background:var(--deep);color:var(--accent)}
 @keyframes blink{50%{opacity:.25}}
+body .timer.end,body.big .timer.end{background:var(--accent)!important}
+body .timer.end .time,body .timer.end button{color:var(--accent-ink,var(--deep))!important;border-color:var(--accent-ink,var(--deep))!important}
+body .timer.end button.pri{background:var(--accent-ink,var(--deep))!important;color:var(--accent)!important}
+#flash{position:fixed;inset:0;z-index:60;pointer-events:none;opacity:0;background:#ff5a14}
+[data-theme="ed2"] #flash{background:#523d3c}
+#tTime{will-change:transform}
 body.big .timer{position:fixed;inset:0;z-index:50;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:1.5rem;background:var(--deep)}
 body.big .time{font-size:min(24vw,38vh)}
+.timer.over .time{font-size:1.9rem;letter-spacing:.04em;white-space:nowrap}
+body.big .timer.over .time{font-size:min(11.5vw,24vh);text-align:center}
+@media (max-width:600px){.timer.over .time{font-size:1.5rem}}
+.timer.over .time{animation:blink .8s steps(2) infinite}
 body.big .tctl button,body.big .tpre button{font-size:.9rem;min-height:50px}
 
 @media (max-width:600px){
@@ -105,10 +115,10 @@ main{max-width:960px;margin:0 auto;padding:1.6rem 1.2rem 3rem}
 
 .table-card{padding:.9rem;background:var(--deep);border:1px solid var(--line)}
 .table-card h3{color:var(--accent);font-size:1.4rem}
-.prow{display:grid;grid-template-columns:auto 1fr 4.8rem;gap:.3rem .6rem;align-items:center;margin-top:.7rem}
+.prow{display:grid;grid-template-columns:1fr 4.8rem;gap:.3rem .6rem;align-items:center;margin-top:.7rem}
 .prow .pn{overflow:hidden;text-overflow:ellipsis;font-weight:600;color:var(--white)}
-.prow .bn{grid-column:2/3;display:flex;gap:.4rem;align-items:center;margin:0;font:400 .75rem var(--sans);letter-spacing:0;text-transform:none;color:var(--muted)}
-.prow .pp{grid-column:3/4;text-align:right;color:var(--accent);font:400 1.6rem/1 var(--display)}
+.prow .bn{grid-column:1/2;display:flex;gap:.4rem;align-items:center;margin:0;font:400 .75rem var(--sans);letter-spacing:0;text-transform:none;color:var(--muted)}
+.prow .pp{grid-column:2/3;text-align:right;color:var(--accent);font:400 1.6rem/1 var(--display)}
 .prow select{min-height:38px;padding:.2em .4em;font-weight:600}
 
 table{width:100%;border-collapse:collapse}
@@ -228,6 +238,8 @@ html[data-theme="ed2"]{
 .rp.on{background:var(--accent);border-color:var(--accent)}
 .rp.on button{color:var(--accent-ink)}
 .row button.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.ck{display:flex;gap:.5rem;align-items:center;margin:0;font:400 .9rem var(--sans);letter-spacing:0;text-transform:none;color:var(--text)}
+.rp button:disabled{opacity:1;cursor:default}
 </style>
 </head>
 <body>
@@ -273,14 +285,30 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>'
 const fmtDate = d => { try { return new Date(d + 'T12:00:00').toLocaleDateString('it-IT', {day:'numeric', month:'long', year:'numeric'}); } catch { return d; } };
 
 /* ---------- regolamento ---------- */
-const LET = 'ABCDEFG';
-const ROT = [['ABCD', 'EFG'], ['ABEF', 'CDG'], ['CDEG', 'ABF']];   // [tavolo da 4, tavolo da 3] per turno
-const PTS = {4: {1: 6, 2: 4, 3: 2, 4: 0}, 3: {1: 6, 2: 3, 3: 0}};   // punti per piazzamento
+// punti per piazzamento (regolamento, sez. 5): chi sta oltre l'ultimo posto (dopo un pareggio) prende 0
+const PTS = {3: {1: 10, 2: 4, 3: 1}, 4: {1: 10, 2: 6, 3: 3, 4: 1}};
+const pts = (n, pos) => (PTS[n] || {})[pos] ?? 0;
+// calendario dei tavoli per numero di giocatori (regolamento, sez. 2): ognuno gioca 2 partite
+const SCHED = {
+  3: [['ABC'], ['ABC']],
+  4: [['ABCD'], ['ABCD']],
+  5: [['ABCD'], ['ABE'], ['CDE']],
+  6: [['ABCD'], ['ABEF'], ['CDEF']],
+  '6f': [['ABC', 'DEF'], ['ADE', 'BCF']],
+  7: [['ABCD', 'EFG'], ['AEFG', 'BCD']],
+  8: [['ABCD', 'EFGH'], ['ABEF', 'CDGH']]
+};
+const schedKey = (n, variant) => n === 6 && variant === 'fast' ? '6f' : n;
+// misure dei tavoli: il più possibile da 4, qualcuno da 3; con 5 giocatori un tavolo solo
+function tableSizes(n) {
+  if (n <= 5) return [n];
+  const k = (4 - n % 4) % 4;
+  return [...Array((n - 3 * k) / 4).fill(4), ...Array(k).fill(3)];
+}
 
 /* ---------- stato ---------- */
 /* ---------- archivio giocatori ---------- */
 const nkey = n => n.trim().toLowerCase();
-let SEL = [];   // scelti per stasera (solo in memoria)
 function rosterAdd(names) {
   S.roster = S.roster || [];
   let added = 0;
@@ -289,15 +317,19 @@ function rosterAdd(names) {
   return added;
 }
 function rosterFromHistory() { rosterAdd((S.history || []).flatMap(h => (h.standings || []).map(x => x.name))); }
-function newRes() { return {pos: {}, bonus: {}}; }
+function newRes() { return {pos: {}, pen: {}, draw: false}; }
 function newTour(names) {
   return {
-    name: '', date: today(),
-    players: [...LET].map((l, i) => ({id: uid(), name: names ? names[i] : 'Giocatore ' + (i + 1), letter: l})),
-    rounds: [0, 1, 2].map(() => ({closed: false, res: [newRes(), newRes()]})),
-    final: {ids: null, res: newRes(), closed: false},
-    tbk: {}
+    v: 2, name: '', date: today(), started: false, variant: 'std',
+    players: (names || []).map(n => ({id: uid(), name: n, letter: ''})),
+    rounds: [], tbk: {}
   };
+}
+// serate salvate nel vecchio formato (7 giocatori con lettere A-G, rotazione fissa)
+function normTour(t) {
+  // serate nate con regole precedenti (finale, bonus): si riparte da una serata pulita con gli stessi nomi
+  if (!t || t.v === 2) return t;
+  return newTour((t.players || []).map(p => p.name));
 }
 // serata senza finale: rows = [[nome, punti]]; il primo (o i primi, a pari punti) è campione
 function mkNight({id, ts, date, name, rounds, rows}) {
@@ -307,9 +339,9 @@ function mkNight({id, ts, date, name, rounds, rows}) {
   return {id, ts, date, name, noFinal: true, rounds, champion: st.filter(x => x.rank === 1).map(x => x.name).join(' · '), standings: st};
 }
 const fresh = () => ({tour: newTour(), history: [], roster: [], timer: {dur: 3600000, left: 3600000, end: null}});
-const okState = d => d && d.tour && Array.isArray(d.history) && d.tour.players?.length === 7 && d.tour.rounds?.length === 3 && d.tour.final;
+const okState = d => d && d.tour && Array.isArray(d.history) && Array.isArray(d.tour.players) && Array.isArray(d.tour.rounds);
 function load() {
-  try { const raw = JSON.parse(localStorage.getItem(KEY)); if (okState(raw)) return Object.assign(fresh(), raw); } catch {}
+  try { const raw = JSON.parse(localStorage.getItem(KEY)); if (okState(raw)) { raw.tour = normTour(raw.tour); return Object.assign(fresh(), raw); } } catch {}
   return fresh();
 }
 let S = load();
@@ -368,7 +400,7 @@ async function pullAdmin() {
   if (status === 401) { localStorage.removeItem(ADMKEY); ADMIN = false; return false; }
   if (status !== 200) throw new Error('offline');
   REV = j.rev;
-  if (j.rev > 0 && j.tour) { S.history = j.history; S.tour = j.tour; if (Array.isArray(j.roster)) S.roster = j.roster; }
+  if (j.rev > 0 && j.tour) { S.history = j.history; S.tour = normTour(j.tour); if (Array.isArray(j.roster)) S.roster = j.roster; }
   else if (!S.history.length) S.history = j.history || [];
   rosterFromHistory();
   sortHistory(); LASTPUSH = j.rev > 0 ? ser() : ''; localStorageSave();
@@ -381,7 +413,7 @@ async function pushAdmin() {
   try {
     const {status, j} = await api('/api/admin', {method: 'PUT', body: JSON.stringify({rev: REV, history: S.history, tour: S.tour, roster: S.roster})});
     if (status === 200) { REV = j.rev; LASTPUSH = now; setSync('● salvato'); }
-    else if (status === 409) { S.history = j.history; if (j.tour) S.tour = j.tour; if (Array.isArray(j.roster)) S.roster = j.roster; rosterFromHistory(); REV = j.rev; LASTPUSH = ser(); localStorageSave(); render(); setSync('● aggiornato da un altro dispositivo'); }
+    else if (status === 409) { S.history = j.history; if (j.tour) S.tour = normTour(j.tour); if (Array.isArray(j.roster)) S.roster = j.roster; rosterFromHistory(); REV = j.rev; LASTPUSH = ser(); localStorageSave(); render(); setSync('● aggiornato da un altro dispositivo'); }
     else if (status === 401) { localStorage.removeItem(ADMKEY); ADMIN = false; render(); alert('Password non più valida: rientra.'); }
     else setSync('● non salvato', true);
   } catch { setSync('● offline: non salvato', true); }
@@ -392,58 +424,92 @@ const localStorageSave = () => { try { localStorage.setItem(KEY, JSON.stringify(
 const save = () => { localStorageSave(); if (ADMIN) { clearTimeout(pushT); pushT = setTimeout(() => { pushT = null; pushAdmin(); }, 500); } };
 
 /* ---------- logica ---------- */
-const byLetter = l => S.tour.players.find(p => p.letter === l);
-const tIds = (ri, ti) => [...ROT[ri][ti]].map(l => byLetter(l).id);
+const tIds = (ri, ti) => S.tour.rounds[ri].tables[ti];
 const pn = id => (S.tour.players.find(p => p.id === id) || {name: '—'}).name;
-const pLet = id => (S.tour.players.find(p => p.id === id) || {letter: '?'}).letter;
-const curRound = () => { const i = S.tour.rounds.findIndex(r => !r.closed); return i < 0 ? 3 : i; };
-const getRes = (r, t) => r === 'f' ? S.tour.final.res : S.tour.rounds[+r].res[+t];
-const anyInput = () => S.tour.rounds.some(r => r.closed || r.res.some(x => Object.keys(x.pos).length || Object.keys(x.bonus).length));
+const watchers = ri => { const seated = new Set(S.tour.rounds[ri].tables.flat()); return S.tour.players.filter(p => !seated.has(p.id)); };
+const gpts = (n, res, id) => res.pen[id] ? 0 : pts(n, res.pos[id]);
+const curRound = () => { const i = S.tour.rounds.findIndex(r => !r.closed); return i < 0 ? S.tour.rounds.length : i; };
+const allClosed = () => S.tour.started && S.tour.rounds.length > 0 && S.tour.rounds.every(r => r.closed);
+const getRes = (r, t) => S.tour.rounds[+r].res[+t];
+const anyInput = () => S.tour.rounds.some(r => r.closed || r.res.some(x => Object.keys(x.pos).length || Object.keys(x.pen).length || x.draw));
 
 // piazzamenti validi: tutti assegnati e coerenti con le parità (1°, 2°, 2°, 4°: la posizione dopo un pari merito si salta)
-function validRes(ids, res, final) {
-  const pos = ids.map(id => res.pos[id]);
+function validRes(ids, res) {
+  const lo = res.draw ? 2 : 1, pos = ids.map(id => res.pos[id]);
   if (pos.some(x => !x)) return false;
-  if (pos.some(p => p !== 1 + pos.filter(q => q < p).length)) return false;
-  if (final && pos.filter(p => p === 1).length !== 1) return false;
-  return true;
+  return pos.slice().sort((a, b) => a - b).every((v, i) => v === lo + i);
 }
-function resHint(ids, res, final) {
+function resHint(ids, res) {
   if (ids.some(id => !res.pos[id])) return 'Assegna un piazzamento a tutti.';
-  if (final && ids.filter(id => res.pos[id] === 1).length !== 1) return 'In finale serve un solo vincitore.';
-  return 'Piazzamenti incoerenti: dopo un pari merito la posizione successiva si salta (1°, 2°, 2°, 4°).';
+  return 'Ogni piazzamento va dato a una persona sola (in caso di parità di vita si segue l\'ordine di turno, sez. 4).';
 }
 
 function standings() {
   const t = S.tour;
-  const rows = t.players.map(p => ({id: p.id, name: p.name, letter: p.letter, pts: 0, wins: 0, bonus: 0, places: [], per: [null, null, null]}));
+  const rows = t.players.map(p => ({id: p.id, name: p.name, letter: p.letter, pts: 0, wins: 0, bonus: 0, per: t.rounds.map(() => null)}));
   const by = Object.fromEntries(rows.map(r => [r.id, r]));
   t.rounds.forEach((r, ri) => {
     if (!r.closed) return;
     r.res.forEach((res, ti) => {
       const ids = tIds(ri, ti);
       for (const id of ids) {
-        const pos = res.pos[id], b = res.bonus[id] ? 1 : 0, pts = PTS[ids.length][pos] + b, x = by[id];
-        x.pts += pts; x.bonus += b; if (pos === 1) x.wins++;
-        x.places.push(pos); x.per[ri] = {pos, pts, bonus: b};
+        const pos = res.pos[id], pen = !!res.pen[id], p = gpts(ids.length, res, id), x = by[id];
+        x.pts += p; if (pos === 1) x.wins++;
+        x.per[ri] = {pos, pts: p, pen};
       }
     });
   });
-  rows.forEach(x => x.places.sort((a, b) => a - b));
-  // spareggi del regolamento: punti, vittorie, bonus, piazzamenti turno per turno dal migliore al peggiore
-  const crit = (a, b) => b.pts - a.pts || b.wins - a.wins || b.bonus - a.bonus || (() => {
-    for (let k = 0; k < Math.max(a.places.length, b.places.length); k++)
-      if (a.places[k] !== b.places[k]) return (a.places[k] ?? 9) - (b.places[k] ?? 9);
-    return 0;
-  })();
+  // scontro diretto: chi si è piazzato meglio nelle partite giocate insieme (regolamento, sez. 8)
+  const h2h = (a, b) => {
+    let sc = 0;
+    t.rounds.forEach((r, ri) => { if (!r.closed) return; r.res.forEach((res, ti) => {
+      const ids = tIds(ri, ti);
+      if (ids.includes(a.id) && ids.includes(b.id)) sc += Math.sign(res.pos[b.id] - res.pos[a.id]);
+    }); });
+    return sc;   // > 0: a meglio di b
+  };
+  const crit = (a, b) => b.pts - a.pts || -h2h(a, b);
   const tk = x => t.tbk[x.id] || 0;
   rows.sort((a, b) => crit(a, b) || tk(b) - tk(a) || a.name.localeCompare(b.name));
   rows.forEach((x, i) => { x.rank = i > 0 && crit(x, rows[i-1]) === 0 && tk(x) === tk(rows[i-1]) ? rows[i-1].rank : i + 1; });
-  // parità per l'ultimo posto in finale, non risolta dai criteri
-  rows.cutTie = null;
-  if (t.rounds.every(r => r.closed) && crit(rows[3], rows[4]) === 0 && tk(rows[3]) === tk(rows[4]))
-    rows.cutTie = rows.filter(x => crit(x, rows[3]) === 0 && tk(x) === tk(rows[3]));
+  // parità per il primo posto non risolta: accordo tra le parti o sorteggio (sez. 8)
+  const top = rows.filter(x => x.rank === 1);
+  rows.cutTie = allClosed() && top.length > 1 ? top : null;
   return rows;
+}
+
+
+// sorteggio delle lettere e calendario dei tavoli (regolamento, sez. 2); oltre 8 giocatori, tavoli casuali da 3-4
+function makeRounds(players, variant) {
+  const sch = SCHED[schedKey(players.length, variant)];
+  if (!sch) { players.forEach(p => { p.letter = ''; }); return drawTables(players, 2); }
+  shuffle(players.map(p => p.id)).forEach((id, i) => { players.find(p => p.id === id).letter = 'ABCDEFGH'[i]; });
+  const L = l => players.find(p => p.letter === l).id;
+  return sch.map(tbls => { const tables = tbls.map(sl => [...sl].map(L)); return {closed: false, tables, res: tables.map(() => newRes())}; });
+}
+// sorteggia i tavoli di tutti i turni: prova molte combinazioni e tiene quella con meno avversari ripetuti
+function drawTables(players, nRounds) {
+  const ids = players.map(p => p.id), sizes = tableSizes(ids.length), met = {}, small = {};
+  const key = (a, b) => a < b ? a + '|' + b : b + '|' + a;
+  const mixed = new Set(sizes).size > 1, minS = Math.min(...sizes), rounds = [];
+  for (let r = 0; r < nRounds; r++) {
+    let best = null, bc = Infinity;
+    for (let it = 0; it < 800; it++) {
+      const order = shuffle(ids); let i = 0, cost = Math.random() * .01; const tabs = [];
+      for (const sz of sizes) {
+        const tb = order.slice(i, i + sz); i += sz; tabs.push(tb);
+        for (let x = 0; x < tb.length; x++) for (let y = x + 1; y < tb.length; y++) { const m = met[key(tb[x], tb[y])] || 0; cost += m * m * 10 + m * 2; }
+        if (mixed && sz === minS) tb.forEach(id => { cost += (small[id] || 0) * 6; });   // chi è già stato al tavolo piccolo ci torna più tardi
+      }
+      if (cost < bc) { bc = cost; best = tabs; }
+    }
+    best.forEach(tb => {
+      for (let x = 0; x < tb.length; x++) for (let y = x + 1; y < tb.length; y++) { const k = key(tb[x], tb[y]); met[k] = (met[k] || 0) + 1; }
+      if (mixed && tb.length === minS) tb.forEach(id => { small[id] = (small[id] || 0) + 1; });
+    });
+    rounds.push({closed: false, tables: best, res: best.map(() => newRes())});
+  }
+  return rounds;
 }
 
 function shuffle(a) {
@@ -452,30 +518,15 @@ function shuffle(a) {
   return a;
 }
 
-function finalIds(st) {
-  const f = S.tour.final;
-  if (curRound() === 3 && !st.cutTie && !f.ids) { f.ids = st.slice(0, 4).map(x => x.id); save(); }
-  return f.ids;
-}
-const finalOrder = () => { const f = S.tour.final; return f.ids ? [...f.ids].sort((a, b) => f.res.pos[a] - f.res.pos[b]) : []; };
-const championId = () => { const f = S.tour.final; return f.closed && f.ids ? f.ids.find(id => f.res.pos[id] === 1) : null; };
 
-function archiveNight(noFinal) {
-  const t = S.tour, st = standings(), f = t.final;
-  if (noFinal) {
-    S.history.push(mkNight({id: uid(), ts: Date.now(), date: t.date || today(), name: t.name.trim(), rounds: t.rounds.filter(r => r.closed).length, rows: st.map(x => [x.name, x.pts])}));
-    sortHistory(); rosterFromHistory(); S.tour = newTour(t.players.map(p => p.name)); save(); view = 'albo'; render(); window.scrollTo(0, 0); return;
-  }
-  const champ = championId();
+function archiveNight() {
+  const t = S.tour, st = standings();
   S.history.push({
-    id: uid(), ts: Date.now(), date: t.date || today(), name: t.name.trim(), champion: pn(champ),
-    standings: st.map(x => ({name: x.name, pts: x.pts, wins: x.wins, bonus: x.bonus, rank: x.rank,
-      finalist: f.ids.includes(x.id), finalPos: f.ids.includes(x.id) ? f.res.pos[x.id] : null}))
+    id: uid(), ts: Date.now(), date: t.date || today(), name: t.name.trim(), noFinal: true,
+    rounds: t.rounds.filter(r => r.closed).length, champion: st.filter(x => x.rank === 1).map(x => x.name).join(' · '),
+    standings: st.map(x => ({name: x.name, pts: x.pts, wins: x.wins, bonus: 0, rank: x.rank, finalist: false, finalPos: x.rank === 1 ? 1 : null}))
   });
-  sortHistory();
-  const keep = t.players.map(p => p.name);
-  S.tour = newTour(keep); S.tour.players.forEach((p, i) => p.id = p.id);
-  save(); view = 'albo'; render(); window.scrollTo(0, 0);
+  sortHistory(); rosterFromHistory(); S.tour = newTour(t.players.map(p => p.name)); save(); view = 'albo'; render(); window.scrollTo(0, 0);
 }
 const sortHistory = () => S.history.sort(byDate);
 
@@ -483,15 +534,14 @@ function histAgg(sort = histSort) {
   const m = new Map();
   for (const h of HIST()) for (const s of h.standings) {
     const k = s.name.trim().toLowerCase();
-    const x = m.get(k) || {name: s.name, pts: 0, wins: 0, nights: 0, finals: 0, titles: 0};
+    const x = m.get(k) || {name: s.name, pts: 0, wins: 0, nights: 0, titles: 0};
     x.name = s.name; x.pts += s.pts; x.wins += s.wins; x.nights++;
-    if (s.finalist) x.finals++;
-    if (s.finalPos === 1) { x.titles++; x.wins++; }
+    if (s.finalPos === 1) x.titles++;
     m.set(k, x);
   }
   const arr = [...m.values()].map(x => ({...x, avg: x.nights ? x.pts / x.nights : 0}));
-  const key = ['titles', 'finals', 'pts', 'avg', 'wins'].includes(sort) ? sort : 'titles';
-  const chain = {titles: ['titles', 'finals', 'pts'], finals: ['finals', 'titles', 'pts'], pts: ['pts', 'titles'], avg: ['avg', 'titles'], wins: ['wins', 'titles', 'pts']}[key];
+  const key = ['titles', 'pts', 'avg', 'wins'].includes(sort) ? sort : 'titles';
+  const chain = {titles: ['titles', 'pts'], pts: ['pts', 'titles'], avg: ['avg', 'titles'], wins: ['wins', 'titles', 'pts']}[key];
   const cmp = (a, b) => { for (const c of chain) if (a[c] !== b[c]) return b[c] - a[c]; return a.name.localeCompare(b.name); };
   arr.sort(cmp);
   arr.forEach((x, i) => { x.rank = i > 0 && chain.every(c => x[c] === arr[i-1][c]) ? arr[i-1].rank : i + 1; });
@@ -527,115 +577,129 @@ function vAlbo0() {
     const second = h.noFinal ? null : (h.standings.find(s => s.finalPos === 2) || {}).name;
     hero = `<section class="hero">${sparks()}<div class="kicker">Campione in carica</div>${CROWN}
       <div class="champ">${esc(h.champion)}</div>
-      <div class="sub">${esc(h.name || 'Ultimo torneo')} · ${fmtDate(h.date)}${second ? ` · battuto in finale ${esc(second)}` : ''}${h.noFinal ? ` · primo dopo ${h.rounds} turni, senza finale` : ''}</div>
+      <div class="sub">${esc(h.name || 'Ultimo torneo')} · ${fmtDate(h.date)}${second ? ` · battuto in finale ${esc(second)}` : ''}${h.noFinal ? ` · primo dopo ${h.rounds} ${h.rounds === 1 ? 'turno' : 'turni'}` : ''}</div>
       <div class="chips"><span class="chip">${a.titles} ${a.titles === 1 ? 'titolo' : 'titoli'}</span><span class="chip">${a.nights} ${a.nights === 1 ? 'serata' : 'serate'}</span></div>
       ${ADMIN ? '<div class="cta"><button class="pri" data-nav="torneo">Vai al torneo</button></div>' : ''}</section>`;
   }
   if (!HIST().length) return hero;
 
   const agg = histAgg();
-  const sorts = [['titles', 'Titoli'], ['finals', 'Finali giocate'], ['pts', 'Punti totali'], ['avg', 'Media punti'], ['wins', 'Vittorie']];
-  const valOf = x => ({titles: x.titles, finals: x.finals, pts: x.pts, avg: x.avg.toFixed(1), wins: x.wins}[histSort]);
-  const unit = {titles: 'titoli', finals: 'finali', pts: 'punti', avg: 'media', wins: 'vittorie'}[histSort];
+  const sorts = [['titles', 'Titoli'], ['pts', 'Punti totali'], ['avg', 'Media punti'], ['wins', 'Vittorie']];
+  const valOf = x => ({titles: x.titles, pts: x.pts, avg: x.avg.toFixed(1), wins: x.wins}[histSort]);
+  const unit = {titles: 'titoli', pts: 'punti', avg: 'media', wins: 'vittorie'}[histSort];
   const pod = agg.slice(0, 3);
   const order = [[1, 'p2'], [0, 'p1'], [2, 'p3']].filter(([i]) => pod[i]);
   return hero + `
     <div class="card"><div class="row between"><h2>Classifica storica</h2>
       <div style="min-width:12rem"><label for="hsort">Ordina per</label><select id="hsort">${sorts.map(([k, l]) => `<option value="${k}" ${histSort === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div></div>
       <div class="podium">${order.map(([i, cls]) => `<div class="pod ${cls}"><div class="v">${pod[i].rank}°</div><div class="n">${esc(pod[i].name)}</div><div class="m">${valOf(pod[i])}</div><div class="v">${unit}</div></div>`).join('')}</div>
-      <div class="scroll"><table><thead><tr><th>#</th><th>Giocatore</th><th>Titoli</th><th>Finali</th><th>Serate</th><th>Vitt.</th><th>Media</th><th>Punti</th></tr></thead><tbody>
-      ${agg.map(x => `<tr class="${x.rank === 1 ? 'first' : ''}"><td>${x.rank}</td><td>${esc(x.name)}</td><td>${x.titles}</td><td>${x.finals}</td><td>${x.nights}</td><td>${x.wins}</td><td>${x.avg.toFixed(1)}</td><td class="pts">${x.pts}</td></tr>`).join('')}
+      <div class="scroll"><table><thead><tr><th>#</th><th>Giocatore</th><th>Titoli</th><th>Serate</th><th>Vitt.</th><th>Media</th><th>Punti</th></tr></thead><tbody>
+      ${agg.map(x => `<tr class="${x.rank === 1 ? 'first' : ''}"><td>${x.rank}</td><td>${esc(x.name)}</td><td>${x.titles}</td><td>${x.nights}</td><td>${x.wins}</td><td>${x.avg.toFixed(1)}</td><td class="pts">${x.pts}</td></tr>`).join('')}
       </tbody></table></div>
-      <p class="muted small">Punti e media sono quelli delle qualificazioni. Le vittorie contano anche la finale.</p></div>
+      <p class="muted small">Titoli: serate vinte. Vittorie: singole partite vinte.</p></div>
     <div class="card"><h2>Albo delle serate</h2>${HIST().map(h => {
       const fin = h.noFinal ? [] : h.standings.filter(s => s.finalPos).sort((a, b) => a.finalPos - b.finalPos);
       return `<div class="hist-item"><div><strong>${esc(h.name || 'Serata')}</strong> <span class="muted small">· ${fmtDate(h.date)}</span>
         <div class="small">Campione: <span style="color:var(--gold);font-weight:600">${esc(h.champion)}</span></div>
-        <div class="small muted">${h.noFinal ? `Senza finale, ${h.rounds} turni: ` + h.standings.map(s => `${esc(s.name)} ${s.pts}`).join(' · ') : 'Finale: ' + fin.map(s => `${s.finalPos}° ${esc(s.name)}`).join(' · ')}</div></div>
+        <div class="small muted">${h.noFinal ? `${h.rounds} ${h.rounds === 1 ? 'turno' : 'turni'}: ` + h.standings.map(s => `${esc(s.name)} ${s.pts}`).join(' · ') : 'Finale: ' + fin.map(s => `${s.finalPos}° ${esc(s.name)}`).join(' · ')}</div></div>
         ${ADMIN ? `<button class="sm danger ghost" data-act="histdel" data-id="${h.id}">Elimina</button>` : ''}</div>`;
     }).join('')}</div>`;
 }
 
-function tform(r, ti, ids, res, final) {
-  const n = ids.length, ok = validRes(ids, res, final);
-  return `<div class="table-card"><h3>${final ? 'Tavolo finale' : 'Tavolo da ' + n}</h3>${ids.map(id => {
+function tform(r, ti, ids, res) {
+  const n = ids.length, ok = validRes(ids, res), lo = res.draw ? 2 : 1;
+  return `<div class="table-card"><h3>Tavolo ${+ti + 1} · da ${n}</h3>${ids.map(id => {
     const pos = res.pos[id] || '';
-    const pts = ok && !final ? PTS[n][pos] + (res.bonus[id] ? 1 : 0) : null;
-    return `<div class="prow"><span class="lt">${pLet(id)}</span><span class="pn">${esc(pn(id))}</span>
-      <select data-f="pos" data-r="${r}" data-t="${ti}" data-id="${id}" aria-label="Piazzamento di ${esc(pn(id))}"><option value="">—</option>${Array.from({length: n}, (_, i) => `<option value="${i + 1}" ${pos === i + 1 ? 'selected' : ''}>${i + 1}°</option>`).join('')}</select>
-      ${final ? '' : `<label class="bn"><input type="checkbox" data-f="bonus" data-r="${r}" data-t="${ti}" data-id="${id}" ${res.bonus[id] ? 'checked' : ''}> +1 eliminazione diretta</label>`}
-      <span class="pp">${pts !== null ? '+' + pts : ''}</span></div>`;
-  }).join('')}${ok ? '' : `<p class="muted small" style="margin-bottom:0">${resHint(ids, res, final)}</p>`}</div>`;
+    const pp = ok ? gpts(n, res, id) : null;
+    return `<div class="prow"><span class="pn">${esc(pn(id))}</span>
+      <select data-f="pos" data-r="${r}" data-t="${ti}" data-id="${id}" aria-label="Piazzamento di ${esc(pn(id))}"><option value="">—</option>${Array.from({length: n}, (_, i) => `<option value="${lo + i}" ${pos === lo + i ? 'selected' : ''}>${lo + i}°</option>`).join('')}</select>
+      <label class="bn"><input type="checkbox" data-f="pen" data-r="${r}" data-t="${ti}" data-id="${id}" ${res.pen[id] ? 'checked' : ''}> Sanzione: 0 punti</label>
+      <span class="pp">${pp !== null ? '+' + pp : ''}</span></div>`;
+  }).join('')}
+    <label class="bn" style="display:flex;margin-top:.8rem"><input type="checkbox" data-f="drawres" data-r="${r}" data-t="${ti}" ${res.draw ? 'checked' : ''}> Pareggio: nessun 1° posto</label>
+    ${ok ? '' : `<p class="muted small" style="margin-bottom:0">${resHint(ids, res)}</p>`}</div>`;
+}
+
+// prima del sorteggio: chi gioca e, per 6 giocatori, quale formato
+function vPrep() {
+  const t = S.tour, ros = S.roster || [], n = t.players.length;
+  const sel = new Set(t.players.map(p => nkey(p.name)));
+  const sch = SCHED[schedKey(n, t.variant)];
+  const plan = n < 3 ? 'Ne servono almeno 3.' : !sch
+    ? `${n} giocatori: oltre gli 8 del regolamento. Due turni con tavoli casuali da 3 e 4, tutti giocano.`
+    : `${n} giocatori · ${sch.length} turni · ${sch.some(r => r.length > 1) ? 'i tavoli dello stesso turno giocano in contemporanea' : 'un tavolo alla volta, gli altri guardano'} · ognuno gioca 2 partite.`;
+  return `<div class="card active"><h2>Chi gioca stasera</h2>
+    <div class="grid fields">
+      <div><label for="f-tname">Nome serata (facoltativo)</label><input id="f-tname" data-f="tname" value="${esc(t.name)}" maxlength="50" placeholder="es. Il ritorno del Re"></div>
+      <div><label for="f-tdate">Data</label><input id="f-tdate" data-f="tdate" type="date" value="${esc(t.date)}"></div>
+    </div>
+    <p class="muted small" style="margin-bottom:.5rem">Tocca i nomi di chi c'è, oppure aggiungine uno nuovo.</p>
+    <div class="rost">${ros.length ? ros.map(r => `<span class="rp ${sel.has(nkey(r)) ? 'on' : ''}"><button data-act="tpTog" data-n="${esc(r)}" aria-pressed="${sel.has(nkey(r))}">${esc(r)}</button></span>`).join('') : '<span class="muted small">Archivio vuoto: aggiungi i nomi qui sotto.</span>'}</div>
+    <div class="row" style="margin-top:.8rem"><input id="tp-new" maxlength="200" placeholder="Nuovo giocatore, o più nomi separati da virgola" style="flex:1;min-width:12rem"><button data-act="tpAdd">Aggiungi</button></div>
+    ${n === 6 ? `<div style="margin-top:1rem;max-width:26rem"><label for="f-var">Formato per 6 giocatori</label><select id="f-var" data-f="variant"><option value="std" ${t.variant !== 'fast' ? 'selected' : ''}>Standard: 3 turni, un tavolo alla volta</option><option value="fast" ${t.variant === 'fast' ? 'selected' : ''}>Veloce: 2 turni, due tavoli da 3</option></select></div>` : ''}
+    <p class="small" style="margin:1rem 0 0">${plan}</p>
+    <div class="row" style="margin-top:1rem"><button class="pri" data-act="draw" ${n >= 3 ? '' : 'disabled'}>Sorteggia i tavoli</button></div></div>`;
 }
 
 function vTorneo() {
-  const t = S.tour, st = standings(), cur = curRound(), f = t.final;
-  const fids = finalIds(st);
+  const t = S.tour;
+  if (!t.started) return vPrep();
+  const st = standings(), cur = curRound(), NR = t.rounds.length;
   const locked = anyInput();
-  let html = `<div class="card"><div class="row between"><div><h2>Sorteggio delle lettere</h2>
-    <div class="muted small">${locked ? 'Bloccato: è già stato inserito un risultato.' : 'Sorteggia prima di iniziare. Le due lettere F e G giocano una sola volta al tavolo da 4.'}</div></div>
-    <button data-act="letters" ${locked ? 'disabled' : ''}>Sorteggia le lettere</button></div>
-    <div class="chips" style="margin-top:.8rem">${LET.split('').map(l => `<span class="chip"><strong style="color:var(--accent)">${l}</strong> ${esc(byLetter(l).name)}</span>`).join('')}</div></div>`;
+  let html = `<div class="card"><div class="row between"><div><h2>${esc(t.name.trim() || 'Serata del ' + fmtDate(t.date))}</h2>
+    <div class="muted small">${t.players.length} giocatori · ${NR} ${NR === 1 ? 'turno' : 'turni'} · ognuno gioca 2 partite${locked ? '' : ' · il sorteggio si può rifare finché non inserisci un risultato'}</div></div>
+    <div class="row">${locked ? '' : `<button data-act="draw">Risorteggia</button><button class="ghost" data-act="tpBack">Cambia giocatori</button>`}</div></div></div>`;
 
   t.rounds.forEach((r, ri) => {
-    const lineup = ROT[ri].map((s, ti) => `${s.length}: ${[...s].map(l => byLetter(l).name).join(', ')}`).join('  |  ');
+    const w = watchers(ri), wtxt = w.length ? `<div class="small muted" style="margin-top:.3rem">Guardano: ${w.map(p => esc(p.name)).join(', ')}</div>` : '';
+    const lineup = r.tables.map((tb, ti) => `<div><span class="muted">Tavolo ${ti + 1}:</span> ${tb.map(id => esc(pn(id))).join(' · ')}</div>`).join('');
     if (r.closed) {
       html += `<div class="card"><div class="row between"><h2>Turno ${ri + 1} <span class="muted small">chiuso</span></h2>
-        ${ri === cur - 1 && !f.closed ? `<button class="sm ghost" data-act="reopen">Riapri</button>` : ''}</div>
-        ${r.res.map((res, ti) => { const ids = tIds(ri, ti); return `<div class="small" style="margin:.3rem 0"><span class="muted">Tavolo da ${ids.length}:</span> ` +
-          [...ids].sort((a, b) => res.pos[a] - res.pos[b]).map(id => `${res.pos[id]}° <strong>${esc(pn(id))}</strong> ${PTS[ids.length][res.pos[id]] + (res.bonus[id] ? 1 : 0)}${res.bonus[id] ? '·elim' : ''}`).join(' · ') + '</div>'; }).join('')}</div>`;
+        ${ri === cur - 1 ? `<button class="sm ghost" data-act="reopen">Riapri</button>` : ''}</div>
+        ${r.res.map((res, ti) => { const ids = tIds(ri, ti); return `<div class="small" style="margin:.3rem 0"><span class="muted">Tavolo ${ti + 1}:</span> ` +
+          [...ids].sort((a, b) => res.pos[a] - res.pos[b]).map(id => `${res.pos[id]}° <strong>${esc(pn(id))}</strong> ${gpts(ids.length, res, id)}${res.pen[id] ? '·sanz.' : ''}`).join(' · ') + '</div>'; }).join('')}${wtxt}</div>`;
     } else if (ri === cur) {
       const allOk = r.res.every((res, ti) => validRes(tIds(ri, ti), res));
       html += `<div class="card active"><h2>Turno ${ri + 1} in corso</h2>
-        <p class="muted small" style="margin-top:0">Indica il piazzamento di ciascuno al proprio tavolo (pari merito = stessa posizione) e spunta chi ha eliminato direttamente almeno un avversario.</p>
-        <div class="grid">${r.res.map((res, ti) => tform(ri, ti, tIds(ri, ti), res, false)).join('')}</div>
+        <p class="muted small" style="margin-top:0">Indica il piazzamento di ciascuno (nessun pari merito: a parità di vita si segue l'ordine di turno). Se un tavolo finisce in pareggio, spunta «nessun 1° posto».</p>
+        <div class="grid">${r.res.map((res, ti) => tform(ri, ti, tIds(ri, ti), res)).join('')}</div>${wtxt}
         <div class="row" style="margin-top:1rem"><button class="pri" data-act="closeRound" data-r="${ri}" ${allOk ? '' : 'disabled'}>Chiudi turno ${ri + 1}</button></div></div>`;
     } else {
-      html += `<div class="card locked"><h2>Turno ${ri + 1}</h2><div class="small muted">Tavoli da ${lineup.replace(/\|/g, '·')}</div></div>`;
+      html += `<div class="card locked"><h2>Turno ${ri + 1}</h2><div class="small">${lineup}</div>${wtxt}</div>`;
     }
   });
 
-  // finale
-  if (cur < 3) {
-    html += `<div class="card locked"><h2>Finale</h2><div class="small muted">Dopo il terzo turno, i primi 4 della classifica giocano un'unica partita. I punti delle qualificazioni non contano.</div></div>`;
-  } else if (st.cutTie) {
-    html += `<div class="card active"><h2>Finale</h2><div class="warn"><strong>Parità per l'ultimo posto in finale.</strong>
-      <div class="small muted">Punti, vittorie, bonus e piazzamenti non bastano a separarli. Fate lo spareggio giocato e indicate chi passa, oppure sorteggiate.</div>
-      <div class="row" style="margin-top:.6rem">${st.cutTie.map(x => `<button data-act="qualify" data-id="${x.id}">Passa ${esc(x.name)}</button>`).join('')}<button class="pri" data-act="drawcut">Sorteggia</button></div></div></div>`;
-  } else if (f.closed) {
-    const cid = championId();
-    html += `<div class="card active"><div class="row between"><h2>Finale <span class="muted small">chiusa</span></h2><button class="sm ghost" data-act="reopen">Riapri</button></div>
-      <p class="small">${finalOrder().map(id => `${f.res.pos[id]}° <strong>${esc(pn(id))}</strong>`).join(' · ')}</p>
-      <div class="hero" style="padding:1.6rem 1rem;margin:.6rem 0 1rem">${sparks()}<div class="kicker">Nuovo campione</div><div class="champ" style="font-size:clamp(2.4rem,12vw,5rem)">${esc(pn(cid))}</div></div>
-      <button class="pri" data-act="archive">Archivia la serata</button></div>`;
-  } else {
-    const ok = validRes(fids, f.res, true);
-    html += `<div class="card active"><h2>Finale</h2>
-      <p class="muted small" style="margin-top:0">Si riparte da zero: conta solo il piazzamento in questa partita. Il primo è il campione.</p>
-      <div class="grid">${tform('f', 0, fids, f.res, true)}</div>
-      <div class="row" style="margin-top:1rem"><button class="pri" data-act="closeFinal" ${ok ? '' : 'disabled'}>Proclama il campione</button></div></div>`;
-  }
-  if (cur > 0 && cur < 3 || (cur === 3 && !f.closed)) {
-    html += `<div class="card"><h2>Finire qui?</h2><p class="muted small" style="margin-top:0">Se ci si ferma senza finale, la serata si archivia con la classifica attuale e il primo è il campione.</p>
-      <button data-act="noFinal">Chiudi la serata senza finale</button></div>`;
+  if (cur === NR) {
+    if (st.cutTie) {
+      html += `<div class="card active"><h2>Parità al primo posto</h2><div class="warn"><strong>Stessi punti e scontro diretto in parità.</strong>
+        <div class="small muted">Si decide per accordo tra le parti: indicate chi vince la serata. Se non vi mettete d'accordo, sorteggio.</div>
+        <div class="row" style="margin-top:.6rem">${st.cutTie.map(x => `<button data-act="qualify" data-id="${x.id}">Vince ${esc(x.name)}</button>`).join('')}<button class="pri" data-act="drawcut">Sorteggia</button></div></div></div>`;
+    } else {
+      html += `<div class="card active"><h2>Serata finita</h2>
+        <div class="hero" style="padding:1.6rem 1rem;margin:.6rem 0 1rem">${sparks()}<div class="kicker">Nuovo campione</div><div class="champ" style="font-size:clamp(2.4rem,12vw,5rem)">${esc(st.filter(x => x.rank === 1).map(x => x.name).join(' · '))}</div></div>
+        <button class="pri" data-act="archive">Archivia la serata</button></div>`;
+    }
+  } else if (cur > 0) {
+    html += `<div class="card"><h2>Finire qui?</h2><p class="muted small" style="margin-top:0">Se ci si ferma prima della fine, la serata si archivia con la classifica attuale e il primo è il campione.</p>
+      <button data-act="noFinal">Chiudi la serata adesso</button></div>`;
   }
   return html;
 }
 
 function vClassifica() {
-  const st = standings(), t = S.tour, closed = t.rounds.filter(r => r.closed).length, all = closed === 3;
+  const t = S.tour;
+  if (!t.started) return `<div class="card"><h2>Classifica della serata</h2><p class="muted" style="margin-bottom:0">Nessun sorteggio ancora: scegli i giocatori e sorteggia i tavoli dalla scheda Torneo.</p></div>`;
+  const st = standings(), closed = t.rounds.filter(r => r.closed).length, NR = t.rounds.length, all = allClosed();
   const title = t.name.trim() || 'Serata del ' + fmtDate(t.date);
-  const f = t.final;
-  return `<div class="card"><div class="row between"><h2>${esc(title)}</h2><span class="muted small">Qualificazioni: ${closed}/3 turni${all ? '' : ' · classifica provvisoria'}</span></div>
-    <div class="scroll"><table><thead><tr><th>#</th><th>Giocatore</th><th>T1</th><th>T2</th><th>T3</th><th>Vitt.</th><th>Bonus</th><th>Totale</th></tr></thead><tbody>
-    ${st.map((x, i) => `<tr class="${all && i < 4 ? 'q' : ''} ${all && i === 3 ? 'cut' : ''}"><td>${x.rank}</td>
-      <td><span class="lt" style="margin-right:.4rem">${x.letter}</span>${esc(x.name)}</td>
+  return `<div class="card"><div class="row between"><h2>${esc(title)}</h2><span class="muted small">Turni: ${closed}/${NR}${all ? '' : ' · classifica provvisoria'}</span></div>
+    <div class="scroll"><table><thead><tr><th>#</th><th>Giocatore</th>${t.rounds.map((_, i) => `<th>T${i + 1}</th>`).join('')}<th>Vitt.</th><th>Totale</th></tr></thead><tbody>
+    ${st.map(x => `<tr class="${all && x.rank === 1 ? 'q' : ''}"><td>${x.rank}</td>
+      <td>${esc(x.name)}</td>
       ${x.per.map(p => `<td>${p ? p.pts + ` <small>${p.pos}°</small>` : '–'}</td>`).join('')}
-      <td>${x.wins}</td><td>${x.bonus}</td><td class="pts">${x.pts}</td></tr>`).join('')}
+      <td>${x.wins}</td><td class="pts">${x.pts}</td></tr>`).join('')}
     </tbody></table></div>
-    <p class="muted small">${all ? 'I primi 4 (evidenziati) vanno in finale. ' : ''}Parità: più vittorie, poi più bonus, poi miglior piazzamento turno per turno, poi sorteggio o spareggio.</p>
-    ${st.cutTie ? `<div class="warn small">Parità per il 4° posto non risolta: vai in «Torneo» per lo spareggio.</div>` : ''}</div>
-    ${f.closed ? `<div class="card"><h2>Finale</h2><div class="scroll"><table><thead><tr><th>#</th><th>Giocatore</th></tr></thead><tbody>${finalOrder().map(id => `<tr class="${f.res.pos[id] === 1 ? 'first' : ''}"><td>${f.res.pos[id]}°</td><td>${esc(pn(id))}</td></tr>`).join('')}</tbody></table></div></div>` : ''}`;
+    <p class="muted small">Vince chi ha più punti. Parità: scontro diretto (chi si è piazzato meglio nelle partite giocate insieme), poi accordo tra le parti, poi sorteggio.</p>
+    ${st.cutTie ? `<div class="warn small">Parità al primo posto non risolta: vai in «Torneo» per deciderla.</div>` : ''}</div>`;
 }
 
 function vSetup() {
@@ -645,39 +709,36 @@ function vSetup() {
     <p class="muted small" style="margin-top:0">Scegli la grafica del sito. Vale per questo dispositivo.</p>
     <div class="row"><button data-ed="ed2" class="${th === 'ed2' ? 'on' : ''}">2ª edizione · azzurro risograph</button><button data-ed="ed1" class="${th === 'ed1' ? 'on' : ''}">1ª edizione · indaco e arancio</button></div>
   </div>
-  <div class="card"><h2>Giocatori</h2>
-    <p class="muted small" style="margin-top:0">L'archivio di chi può partecipare. Tocca i nomi per scegliere chi gioca stasera (ne servono 7), poi premi «Usa per stasera».</p>
-    <div class="rost">${ros.length ? ros.map(n => `<span class="rp ${SEL.includes(n) ? 'on' : ''}"><button data-act="rosterTog" data-n="${esc(n)}" aria-pressed="${SEL.includes(n)}">${esc(n)}</button><button class="x" data-act="rosterDel" data-n="${esc(n)}" aria-label="Togli ${esc(n)} dall'archivio">×</button></span>`).join('') : '<span class="muted small">Archivio vuoto.</span>'}</div>
-    <div class="row" style="margin-top:.8rem"><span class="small muted">Scelti: ${SEL.length}/7</span>
-      <button class="pri" data-act="rosterUse" ${SEL.length === 7 ? '' : 'disabled'}>Usa per stasera</button>
-      <button data-act="rosterRand" ${ros.length >= 7 ? '' : 'disabled'}>Pesca 7 a caso</button>
-      <button class="ghost" data-act="rosterClear" ${SEL.length ? '' : 'disabled'}>Deseleziona</button></div>
+  <div class="card"><h2>Timer e suoni</h2>
+    <p class="muted small" style="margin-top:0">A fine timer suona la tromba. Negli ultimi 30 secondi lo schermo trema e lampeggia sempre di più, e sui telefoni Android vibra (su iPhone no). Alza il volume e prova.</p>
+    <div class="row"><button data-act="testHorn">Prova la tromba</button><button data-act="testEnd">Prova gli ultimi 30 secondi</button></div>
+    <p class="muted small">La seconda imposta il timer a 30 secondi e lo avvia: poi puoi rimetterlo con Reset o con un preset.</p>
+  </div>
+  <div class="card"><h2>Archivio giocatori</h2>
+    <p class="muted small" style="margin-top:0">Chi può partecipare ai tornei. La sera li scegli dalla scheda Torneo.</p>
+    <div class="rost">${ros.length ? ros.map(n => `<span class="rp"><button disabled>${esc(n)}</button><button class="x" data-act="rosterDel" data-n="${esc(n)}" aria-label="Togli ${esc(n)} dall'archivio">×</button></span>`).join('') : '<span class="muted small">Archivio vuoto.</span>'}</div>
     <label for="r-new" style="margin-top:1rem">Aggiungi all'archivio</label>
     <div class="row"><input id="r-new" maxlength="200" placeholder="Nome, o più nomi separati da virgola" style="flex:1;min-width:12rem"><button data-act="rosterAdd">Aggiungi</button></div>
     <p class="muted small">I nomi di chi ha già giocato entrano da soli. Lo storico riconosce i giocatori dal nome, quindi scrivili sempre uguali.</p>
   </div>
-  <div class="card"><h2>Serata di oggi</h2>
-    <div class="grid fields">
-      <div><label for="f-tname">Nome serata (facoltativo)</label><input id="f-tname" data-f="tname" value="${esc(t.name)}" maxlength="50" placeholder="es. Torneo di Natale"></div>
-      <div><label for="f-tdate">Data</label><input id="f-tdate" data-f="tdate" type="date" value="${esc(t.date)}"></div>
-    </div>
-    <h3 style="margin-top:1rem">I 7 giocatori</h3>
-    <div class="grid fields">${t.players.map((p, i) => `
-      <div><label for="p-${p.id}">Giocatore ${i + 1}</label><input id="p-${p.id}" data-f="pname" data-id="${p.id}" list="rost-dl" value="${esc(p.name)}" maxlength="30"></div>`).join('')}</div>
-    <datalist id="rost-dl">${ros.map(n => `<option value="${esc(n)}">`).join('')}</datalist>
-    <p class="muted small">Scrivi un nome o sceglilo dall'archivio. Le lettere A–G si sorteggiano nella scheda Torneo.</p>
-  </div>
   <div class="card"><h2>Regolamento in breve</h2>
     <div class="small">
-      <p style="margin-top:0">7 giocatori, 3 turni di qualificazione (un tavolo da 4 e uno da 3), poi finale a 4 con i primi in classifica.</p>
-      <div class="scroll"><table><thead><tr><th></th><th>Tavolo da 4</th><th>Tavolo da 3</th></tr></thead><tbody>
-        ${ROT.map((r, i) => `<tr><td>T${i + 1}</td><td>${[...r[0]].join(' – ')}</td><td>${[...r[1]].join(' – ')}</td></tr>`).join('')}
-        <tr><td>1°</td><td>6</td><td>6</td></tr><tr><td>2°</td><td>4</td><td>3</td></tr><tr><td>3°</td><td>2</td><td>0</td></tr><tr><td>4°</td><td>0</td><td>–</td></tr>
+      <p style="margin-top:0">Ognuno gioca 2 partite. Il sorteggio a inizio serata decide chi siede a quale tavolo. Vince la serata chi fa più punti, senza finale.</p>
+      <div class="scroll"><table><thead><tr><th>Giocatori</th><th>Turni</th><th>Tavoli</th></tr></thead><tbody>
+        <tr><td>4</td><td>2</td><td>un tavolo da 4, stessi giocatori</td></tr>
+        <tr><td>5</td><td>3</td><td>un tavolo alla volta (4, poi 3, poi 3): gli altri guardano</td></tr>
+        <tr><td>6</td><td>3</td><td>un tavolo da 4 alla volta, due guardano</td></tr>
+        <tr><td>6 (veloce)</td><td>2</td><td>due tavoli da 3 in contemporanea</td></tr>
+        <tr><td>7</td><td>2</td><td>un tavolo da 4 e uno da 3 in contemporanea</td></tr>
+        <tr><td>8</td><td>2</td><td>due tavoli da 4 in contemporanea</td></tr>
       </tbody></table></div>
-      <p>Bonus +1 per turno a chi elimina direttamente almeno un avversario. Massimo 7 punti a partita.</p>
+      <div class="scroll" style="margin-top:.8rem"><table><thead><tr><th></th><th>Tavolo da 4</th><th>Tavolo da 3</th></tr></thead><tbody>
+        ${[1, 2, 3, 4].map(k => `<tr><td>${k}°</td><td>${PTS[4][k]}</td><td>${PTS[3][k] ?? '—'}</td></tr>`).join('')}
+      </tbody></table></div>
+      <p>Pareggio in classifica: scontro diretto, poi accordo tra le parti, poi sorteggio. Sanzione per spite play o collusione: 0 punti in quella partita. Il testo completo è nel PDF del regolamento.</p>
     </div></div>
   <div class="card"><h2>Registra una serata già giocata</h2>
-    <p class="muted small" style="margin-top:0">Per una serata finita senza finale, di cui hai solo i punti. Una riga per giocatore, ad esempio <code>Billy: 8 pt</code>. Il primo in classifica diventa campione.</p>
+    <p class="muted small" style="margin-top:0">Per una serata già giocata di cui hai solo i punti. Una riga per giocatore, ad esempio <code>Billy: 8 pt</code>. Il primo in classifica diventa campione.</p>
     <div class="grid fields">
       <div><label for="i-date">Data</label><input id="i-date" type="date" value="${today()}"></div>
       <div><label for="i-name">Nome serata (facoltativo)</label><input id="i-name" maxlength="50"></div>
@@ -716,24 +777,30 @@ document.addEventListener('click', e => {
   const b = e.target.closest('#app [data-act]');
   if (!b) return;
   const a = b.dataset.act, t = S.tour;
-  if (a === 'letters') {
-    if (anyInput()) return;
-    shuffle(LET.split('')).forEach((l, i) => t.players[i].letter = l);
-    t.final.ids = null; t.tbk = {}; save(); render();
+  if (a === 'draw') {
+    const n = t.players.length; if (n < 3 || anyInput()) return;
+    t.rounds = makeRounds(t.players, t.variant); t.started = true; t.tbk = {}; save(); render();
+  }
+  else if (a === 'tpBack') { if (anyInput()) return; t.started = false; t.rounds = []; t.tbk = {}; t.players.forEach(p => { p.letter = ''; }); save(); render(); }
+  else if (a === 'tpTog') {
+    const k = nkey(b.dataset.n), i = t.players.findIndex(p => nkey(p.name) === k);
+    if (i >= 0) t.players.splice(i, 1); else t.players.push({id: uid(), name: b.dataset.n});
+    save(); render();
+  }
+  else if (a === 'tpAdd') {
+    const el = $('#tp-new'), names = el.value.split(/[,\n;]/).map(x => x.trim()).filter(Boolean);
+    rosterAdd(names);
+    names.forEach(nm => { const r = S.roster.find(x => nkey(x) === nkey(nm)); if (r && !t.players.some(p => nkey(p.name) === nkey(r))) t.players.push({id: uid(), name: r}); });
+    save(); render(); $('#tp-new')?.focus();
   }
   else if (a === 'closeRound') {
     const ri = +b.dataset.r, r = t.rounds[ri];
     if (r.res.every((res, ti) => validRes(tIds(ri, ti), res))) { r.closed = true; save(); render(); window.scrollTo(0, 0); }
   }
-  else if (a === 'closeFinal') { if (validRes(t.final.ids, t.final.res, true)) { t.final.closed = true; save(); render(); } }
-  else if (a === 'reopen') {
-    if (t.final.closed) { t.final.closed = false; }
-    else { const i = curRound() - 1; if (i >= 0) { t.rounds[i].closed = false; t.final = {ids: null, res: newRes(), closed: false}; t.tbk = {}; } }
-    save(); render();
-  }
+  else if (a === 'reopen') { const i = curRound() - 1; if (i >= 0) { t.rounds[i].closed = false; t.tbk = {}; } save(); render(); }
   else if (a === 'qualify') { const g = standings().cutTie || []; g.forEach(x => t.tbk[x.id] = x.id === b.dataset.id ? 1 : 0); save(); render(); }
   else if (a === 'drawcut') { const g = standings().cutTie || []; shuffle(g).forEach((x, i) => t.tbk[x.id] = g.length - i); save(); render(); }
-  else if (a === 'archive') { if (championId()) archiveNight(); }
+  else if (a === 'archive') { if (allClosed() && !standings().cutTie) archiveNight(); }
   else if (a === 'histdel') { if (confirm('Eliminare questa serata dall\'albo?')) { S.history = S.history.filter(h => h.id !== b.dataset.id); save(); render(); } }
   else if (a === 'export') exportData();
   else if (a === 'pubpull') { pullAdmin().then(() => { render(); setSync('● salvato'); }).catch(() => setSync('● offline', true)); }
@@ -741,21 +808,15 @@ document.addEventListener('click', e => {
   else if (a === 'resetnight') { if (confirm('Azzerare turni e finale della serata corrente? I nomi restano.')) { S.tour = newTour(t.players.map(p => p.name)); save(); render(); } }
   else if (a === 'resetall') { if (confirm('Cancellare TUTTO, albo compreso?') && confirm('Davvero? Non si può annullare.')) { S = fresh(); save(); render(); updateTimer(); } }
   else if (a === 'noFinal') {
-    if (!t.rounds.some(r => r.closed) || t.final.closed) return;
-    if (!confirm('Chiudere la serata senza finale? Vince il primo della classifica.')) return;
-    archiveNight(true);
+    if (!t.rounds.some(r => r.closed)) return;
+    if (!confirm('Chiudere la serata adesso? Vince il primo della classifica attuale.')) return;
+    archiveNight();
   }
   else if (a === 'importNight') importNight();
-  else if (a === 'rosterTog') { const n = b.dataset.n; SEL = SEL.includes(n) ? SEL.filter(x => x !== n) : (SEL.length < 7 ? [...SEL, n] : SEL); render(); }
-  else if (a === 'rosterDel') { const n = b.dataset.n; if (confirm(`Togliere ${n} dall'archivio? Lo storico delle serate non cambia.`)) { S.roster = S.roster.filter(x => x !== n); SEL = SEL.filter(x => x !== n); save(); render(); } }
+  else if (a === 'testHorn') { unlockAudio(); trumpet(); }
+  else if (a === 'testEnd') { unlockAudio(); setDur(.5); $('#tGo').click(); }
+  else if (a === 'rosterDel') { const n = b.dataset.n; if (confirm(`Togliere ${n} dall'archivio? Lo storico delle serate non cambia.`)) { S.roster = S.roster.filter(x => x !== n); save(); render(); } }
   else if (a === 'rosterAdd') { const el = $('#r-new'); if (rosterAdd(el.value.split(/[,\n;]/))) { save(); } render(); $('#r-new')?.focus(); }
-  else if (a === 'rosterClear') { SEL = []; render(); }
-  else if (a === 'rosterRand') { SEL = shuffle((S.roster || []).slice()).slice(0, 7); render(); }
-  else if (a === 'rosterUse') {
-    if (SEL.length !== 7) return;
-    if (t.rounds.some(r => r.closed) && !confirm('La serata è già iniziata: cambiare i nomi li sostituisce nei risultati già inseriti. Procedere?')) return;
-    t.players.forEach((p, i) => { p.name = SEL[i]; }); save(); render(); window.scrollTo(0, 0);
-  }
 });
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'r-new') { e.preventDefault(); document.querySelector('[data-act=rosterAdd]').click(); } });
 
@@ -766,14 +827,16 @@ document.addEventListener('change', e => {
   const t = S.tour;
   if (f === 'tname') t.name = el.value;
   else if (f === 'tdate') t.date = el.value || today();
+  else if (f === 'variant') { t.variant = el.value === 'fast' ? 'fast' : 'std'; save(); render(); return; }
+  else if (f === 'drawres') { const res = getRes(el.dataset.r, el.dataset.t); res.draw = el.checked; res.pos = {}; save(); render(); return; }
   else if (f === 'pname') {
     const p = t.players.find(x => x.id === el.dataset.id);
     if (p) { p.name = el.value.trim() || 'Giocatore ' + (t.players.indexOf(p) + 1); el.value = p.name; }
   }
-  else if (f === 'pos' || f === 'bonus') {
+  else if (f === 'pos' || f === 'pen') {
     const res = getRes(el.dataset.r, el.dataset.t), id = el.dataset.id;
     if (f === 'pos') { if (el.value) res.pos[id] = +el.value; else delete res.pos[id]; }
-    else { if (el.checked) res.bonus[id] = true; else delete res.bonus[id]; }
+    else { if (el.checked) res.pen[id] = true; else delete res.pen[id]; }
     save(); render(); return;
   }
   save();
@@ -846,25 +909,52 @@ function beep(at, freq = 880, dur = .25) {
   g.gain.setValueAtTime(.0001, t0); g.gain.exponentialRampToValueAtTime(.25, t0 + .02); g.gain.exponentialRampToValueAtTime(.0001, t0 + dur);
   o.start(t0); o.stop(t0 + dur + .05);
 }
+// fanfara di tromba sintetizzata: dente di sega + filtro che si apre all'attacco + vibrato sulle note lunghe
+function trumpet() {
+  if (!actx) return;
+  const t0 = actx.currentTime + .05;
+  const out = actx.createGain(); out.gain.value = .55; out.connect(actx.destination);
+  const dl = actx.createDelay(); dl.delayTime.value = .19;
+  const fb = actx.createGain(); fb.gain.value = .3; const wet = actx.createGain(); wet.gain.value = .28;
+  out.connect(dl); dl.connect(fb); fb.connect(dl); dl.connect(wet); wet.connect(actx.destination);
+  const notes = [[392, 0, .16], [392, .2, .16], [392, .4, .16], [523.25, .62, .6], [392, 1.35, .2], [523.25, 1.6, .2], [659.25, 1.85, 1.1]];
+  notes.forEach(([f, at, d]) => {
+    const t = t0 + at, g = actx.createGain(), lp = actx.createBiquadFilter();
+    lp.type = 'lowpass'; lp.Q.value = 3;
+    lp.frequency.setValueAtTime(f * 1.5, t); lp.frequency.exponentialRampToValueAtTime(f * 7, t + .07); lp.frequency.exponentialRampToValueAtTime(f * 4, t + d);
+    g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(1, t + .035);
+    g.gain.exponentialRampToValueAtTime(.7, t + .16); g.gain.setValueAtTime(.7, t + Math.max(.17, d - .09)); g.gain.exponentialRampToValueAtTime(.0001, t + d + .06);
+    g.connect(lp); lp.connect(out);
+    const lfo = actx.createOscillator(), lg = actx.createGain();
+    lfo.frequency.value = 5.5; lg.gain.setValueAtTime(0, t); lg.gain.linearRampToValueAtTime(d > .5 ? 9 : 2, t + Math.min(d, .5)); lfo.connect(lg);
+    [[-7, 'sawtooth', 1], [7, 'sawtooth', 1], [0, 'triangle', .5]].forEach(([dt, type, m]) => {
+      const o = actx.createOscillator(); o.type = type; o.frequency.value = f * m; o.detune.value = dt;
+      lg.connect(o.detune); o.connect(g); o.start(t); o.stop(t + d + .1);
+    });
+    lfo.start(t); lfo.stop(t + d + .1);
+  });
+}
 function alarm() {
   alarming = true;
-  const ring = () => { for (let i = 0; i < 3; i++) beep(i * .4, 880 + i * 110); if (navigator.vibrate) navigator.vibrate([300, 100, 300, 100, 300]); };
-  ring(); alarmTimer = setInterval(ring, 4000);
+  const ring = () => { trumpet(); if (navigator.vibrate) navigator.vibrate([300, 100, 300, 100, 600]); };
+  ring(); alarmTimer = setInterval(ring, 6000);
   updateTimer();
 }
-function stopAlarm() { alarming = false; clearInterval(alarmTimer); updateTimer(); }
+function stopAlarm() { alarming = false; clearInterval(alarmTimer); if (navigator.vibrate) navigator.vibrate(0); updateTimer(); }
 async function wakeOn() { try { if (navigator.wakeLock && !wake) { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => wake = null); } } catch {} }
 function wakeOff() { try { wake && wake.release(); } catch {} wake = null; }
 
 function updateTimer() {
   const t = S.timer, left = tLeft(), running = !!t.end;
-  $('#tTime').textContent = fmt(left);
+  const over = !running && left <= 0;   // timer scaduto: si finisce il turno in corso e se ne gioca un altro
+  $('#tTime').textContent = over ? 'ULTIMO TURNO' : fmt(left);
+  $('#timer').classList.toggle('over', over);
   $('#tGo').textContent = running ? 'Pausa' : (left > 0 && left < t.dur ? 'Riprendi' : 'Avvia');
   $('#tOk').hidden = !alarming;
   $('#timer').classList.toggle('end', alarming);
   $('#timer').classList.toggle('run', running);
   $('#timer').classList.toggle('low', running && left <= 300000);
-  document.title = running ? fmt(left) + ' · Torneo Commander' : 'Torneo Commander';
+  document.title = running ? fmt(left) + ' · Torneo Commander' : over ? 'ULTIMO TURNO · Torneo Commander' : 'Torneo Commander';
   document.querySelectorAll('#tPre [data-m]').forEach(b => b.classList.toggle('on', +b.dataset.m * 60000 === t.dur));
 }
 function setDur(min) {
@@ -888,6 +978,29 @@ $('#tPre').addEventListener('click', e => { const b = e.target.closest('[data-m]
 $('#tSet').onclick = () => { const v = parseFloat($('#tCust').value.replace(',', '.')); if (v > 0 && v <= 600) { setDur(v); $('#tCust').value = ''; } };
 $('#tCust').addEventListener('keydown', e => { if (e.key === 'Enter') $('#tSet').click(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S.timer.end) wakeOn(); });
+
+// ultimi 30 s: lampi e tremore crescenti (impercettibili a 30 s, evidenti a 5 s), vibrazione sul telefono dove c'è
+let fxOn = false, fxPhase = 0, fxLast = 0, fxSec = -1;
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+function fxFrame(ts) {
+  requestAnimationFrame(fxFrame);
+  const left = S.timer.end ? tLeft() : -1, fl = $('#flash'), tm = $('#tTime');
+  if (left <= 0 || left > 30000) { if (fxOn) { fl.style.opacity = 0; tm.style.transform = ''; fxOn = false; fxSec = -1; } return; }
+  fxOn = true;
+  const dt = Math.min(.1, (ts - fxLast) / 1000 || 0); fxLast = ts;
+  const k = Math.min(1, (30000 - left) / 25000);        // 0 a 30 s, 1 a 5 s
+  fxPhase += dt * (.7 + 2.3 * k);                         // da 0,7 a 3 lampi al secondo
+  const pulse = Math.pow(Math.max(0, Math.sin(fxPhase * 2 * Math.PI)), 2);
+  const big = document.body.classList.contains('big') ? 2.4 : 1, amp = (.2 + 9 * k * k) * big;
+  if (reduceMotion.matches) { fl.style.opacity = 0; tm.style.transform = ''; }
+  else {
+    fl.style.opacity = (pulse * (.02 + .45 * k * k)).toFixed(3);
+    tm.style.transform = `translate(${((Math.random() - .5) * 2 * amp).toFixed(1)}px,${((Math.random() - .5) * 2 * amp).toFixed(1)}px) rotate(${((Math.random() - .5) * 2 * k * k * 1.6).toFixed(2)}deg)`;
+  }
+  const sec = Math.ceil(left / 1000);
+  if (sec !== fxSec) { fxSec = sec; if (navigator.vibrate) navigator.vibrate(Math.round(15 + 385 * k * k)); }
+}
+requestAnimationFrame(fxFrame);
 
 setInterval(() => {
   if (S.timer.end && tLeft() <= 0) { S.timer.end = null; S.timer.left = 0; wakeOff(); save(); alarm(); }
@@ -915,5 +1028,6 @@ document.addEventListener('visibilitychange', async () => {
 });
 setInterval(() => { if (!ADMIN && !document.hidden) loadPub().then(render); }, 60000);
 </script>
+<div id="flash" aria-hidden="true"></div>
 </body>
 </html>
