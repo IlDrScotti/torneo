@@ -275,6 +275,8 @@ body.big .timer.over .time span{display:block}
 .erow input.en{text-align:left;padding-left:.6em}
 @media (max-width:600px){.erow{grid-template-columns:repeat(5,1fr) 2.2rem}.erow input.en{grid-column:1/-1}.erow button{grid-column:6}}
 
+.elrow{grid-column:1/-1;display:flex;gap:.4rem}.elrow select,.prow .elrow select.elim{flex:1 1 auto;width:auto;min-width:0}.elrow input.tn,.prow .elrow input.tn{width:5.5rem;flex:none;text-align:center;height:36px;min-height:36px;font-size:.85rem;padding:.25em .4em}.table-card .elrow select{height:36px;min-height:36px;font-size:.85rem}
+.table-card>div>.elrow,.table-card>.elrow{margin:0}
 .prow input.cmd,.prow select.elim{grid-column:1/-1;height:36px;min-height:36px;font-size:.85rem;padding:.25em .6em}
 #cmd-pop{position:fixed;z-index:60;max-height:15rem;overflow:auto;background:var(--deep,#05030f);color:var(--white,#fff);border:1px solid var(--accent,#ff5a14);box-shadow:0 8px 24px #0008}
 [data-theme="ed2"] #cmd-pop{background:var(--paper);color:var(--ink);border-color:var(--ink)}
@@ -365,7 +367,7 @@ function rosterAdd(names) {
   return added;
 }
 function rosterFromHistory() { rosterAdd((S.history || []).flatMap(h => (h.standings || []).map(x => x.name))); }
-function newRes() { return {pos: {}, pen: {}, cmd: {}, ci: {}, elim: {}, draw: false}; }
+function newRes() { return {pos: {}, pen: {}, cmd: {}, ci: {}, elim: {}, elimT: {}, draw: false}; }
 function newTour(names) {
   return {
     v: 2, name: '', date: today(), place: '', note: '', started: false, variant: 'std',
@@ -476,7 +478,7 @@ const gpts = (n, res, id) => res.pen[id] ? 0 : pts(n, res.pos[id]);
 const curRound = () => { const i = S.tour.rounds.findIndex(r => !r.closed); return i < 0 ? S.tour.rounds.length : i; };
 const allClosed = () => S.tour.started && S.tour.rounds.length > 0 && S.tour.rounds.every(r => r.closed);
 const getRes = (r, t) => S.tour.rounds[+r].res[+t];
-const anyInput = () => S.tour.rounds.some(r => r.closed || r.res.some(x => Object.keys(x.pos).length || Object.keys(x.pen).length || Object.keys(x.cmd || {}).length || Object.keys(x.elim || {}).length || x.draw || x.end || (x.order || []).length));
+const anyInput = () => S.tour.rounds.some(r => r.closed || r.res.some(x => Object.keys(x.pos).length || Object.keys(x.pen).length || Object.keys(x.cmd || {}).length || Object.keys(x.elim || {}).length || x.endT || x.draw || x.end || (x.order || []).length));
 
 // piazzamenti validi: tutti assegnati e coerenti con le parità (1°, 2°, 2°, 4°: la posizione dopo un pari merito si salta)
 function validRes(ids, res) {
@@ -570,8 +572,8 @@ function archiveNight() {
     id: uid(), ts: Date.now(), date: t.date || today(), name: t.name.trim(), noFinal: true,
     rounds: t.rounds.filter(r => r.closed).length, champion: st.filter(x => x.rank === 1).map(x => x.name).join(' · '),
     place: (t.place || '').trim(), note: (t.note || '').trim(),
-    games: t.rounds.flatMap((r, ri) => !r.closed ? [] : r.res.map((res, ti) => { const ids = tIds(ri, ti); return {r: ri + 1, t: ti + 1, draw: !!res.draw, end: res.end || '', o: (res.order || []).map(pn), dur: gameInfo(r, res).dur, tu: gameInfo(r, res).tu,
-      p: ids.map(id => ({n: pn(id), pos: res.pos[id], pts: gpts(ids.length, res, id), pen: !!res.pen[id], c: (res.cmd || {})[id] || '', ci: (res.ci || {})[id] ?? null, e: (res.elim || {})[id] ? pn(res.elim[id]) : ''}))}; })),
+    games: t.rounds.flatMap((r, ri) => !r.closed ? [] : r.res.map((res, ti) => { const ids = tIds(ri, ti); return {r: ri + 1, t: ti + 1, draw: !!res.draw, end: res.end || '', et: res.endT || null, o: (res.order || []).map(pn), dur: gameInfo(r, res).dur, tu: gameInfo(r, res).tu,
+      p: ids.map(id => ({n: pn(id), pos: res.pos[id], pts: gpts(ids.length, res, id), pen: !!res.pen[id], c: (res.cmd || {})[id] || '', ci: (res.ci || {})[id] ?? null, e: (res.elim || {})[id] ? pn(res.elim[id]) : '', et: (res.elimT || {})[id] || null}))}; })),
     standings: st.map(x => ({name: x.name, pts: x.pts, wins: x.wins, bonus: 0, rank: x.rank, finalist: false, finalPos: x.rank === 1 ? 1 : null, places: x.per.filter(Boolean).map(q => q.pos)}))
   });
   sortHistory(); rosterFromHistory(); S.tour = newTour(t.players.map(p => p.name)); save(); view = 'albo'; render(); window.scrollTo(0, 0);
@@ -678,10 +680,10 @@ function tform(r, ti, ids, res) {
       <label class="bn"><input type="checkbox" data-f="pen" data-r="${r}" data-t="${ti}" data-id="${id}" ${res.pen[id] ? 'checked' : ''}> Sanzione: 0 punti</label>
       <span class="pp">${pp !== null ? '+' + pp : ''}</span>
       <input class="cmd" data-f="cmd" autocomplete="off" data-r="${r}" data-t="${ti}" data-id="${id}" value="${esc((res.cmd || {})[id] || '')}" placeholder="Comandante" maxlength="60" aria-label="Comandante di ${esc(pn(id))}">
-      <select class="elim" data-f="elim" data-r="${r}" data-t="${ti}" data-id="${id}" aria-label="Eliminato da"><option value="">Eliminato da…</option>${ids.filter(o => o !== id).map(o => `<option value="${o}" ${(res.elim || {})[id] === o ? 'selected' : ''}>${esc(pn(o))}</option>`).join('')}</select></div>`;
+      <div class="elrow"><select class="elim" data-f="elim" data-r="${r}" data-t="${ti}" data-id="${id}" aria-label="Eliminato da"><option value="">Eliminato da…</option>${ids.filter(o => o !== id).map(o => `<option value="${o}" ${(res.elim || {})[id] === o ? 'selected' : ''}>${esc(pn(o))}</option>`).join('')}</select><input class="tn" data-f="elimT" type="number" min="1" max="99" inputmode="numeric" data-r="${r}" data-t="${ti}" data-id="${id}" value="${(res.elimT || {})[id] || ''}" placeholder="Turno" aria-label="Turno dell'eliminazione"></div></div>`;
   }).join('')}
     <label class="bn" style="display:flex;margin-top:.8rem"><input type="checkbox" data-f="drawres" data-r="${r}" data-t="${ti}" ${res.draw ? 'checked' : ''}> Pareggio: nessun 1° posto</label>
-    <div style="margin-top:.7rem"><select data-f="end" data-r="${r}" data-t="${ti}" aria-label="Come è finita"><option value="">Come è finita…</option>${Object.entries(END).map(([v, l]) => `<option value="${v}" ${res.end === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+    <div style="margin-top:.7rem"><div class="elrow"><select data-f="end" data-r="${r}" data-t="${ti}" aria-label="Come è finita"><option value="">Come è finita…</option>${Object.entries(END).map(([v, l]) => `<option value="${v}" ${res.end === v ? 'selected' : ''}>${l}</option>`).join('')}</select><input class="tn" data-f="endT" type="number" min="1" max="99" inputmode="numeric" data-r="${r}" data-t="${ti}" value="${res.endT || ''}" placeholder="Turno" aria-label="Turno di fine partita"></div>
     <div class="row" style="margin-top:.6rem"><button type="button" class="sm ghost" data-act="order" data-r="${r}" data-t="${ti}">${res.order ? 'Risorteggia ordine' : 'Sorteggia ordine'}</button></div>
     ${res.order ? `<div class="small muted" style="margin-top:.4rem">${res.order.map(id => esc(pn(id))).join(' → ')}</div>` : ''}
     ${ok ? '' : `<p class="muted small" style="margin-bottom:0">${resHint(ids, res)}</p>`}</div>`;
@@ -738,7 +740,7 @@ function vTorneo() {
       html += `<div class="card"><div class="row between"><h2>Turno ${ri + 1} <span class="muted small">chiuso</span></h2>
         ${ri === cur - 1 ? `<button class="sm ghost" data-act="reopen">Riapri</button>` : ''}</div>
         ${r.res.map((res, ti) => { const ids = tIds(ri, ti); return `<div class="small" style="margin:.3rem 0"><span class="muted">Tavolo ${ti + 1}:</span> ` +
-          [...ids].sort((a, b) => res.pos[a] - res.pos[b]).map(id => `${res.pos[id]}° <strong>${esc(pn(id))}</strong>${(res.cmd || {})[id] ? ` <span class="muted">(${esc(res.cmd[id])})</span>` : ''} ${gpts(ids.length, res, id)}${res.pen[id] ? '·sanz.' : ''}`).join(' · ') + (res.end ? ` <span class="muted">· ${END[res.end].toLowerCase()}</span>` : '') + (res.order ? ` <span class="muted">· inizia ${esc(pn(res.order[0]))}</span>` : '') + (() => { const g = gameInfo(r, res); return (g.dur ? ` <span class="muted">· ${Math.max(1, Math.round(g.dur / 60))} min</span>` : '') + (g.tu ? ' <span class="muted">· tempo scaduto</span>' : ''); })() + '</div>'; }).join('')}${wtxt}</div>`;
+          [...ids].sort((a, b) => res.pos[a] - res.pos[b]).map(id => `${res.pos[id]}° <strong>${esc(pn(id))}</strong>${(res.cmd || {})[id] ? ` <span class="muted">(${esc(res.cmd[id])})</span>` : ''} ${gpts(ids.length, res, id)}${res.pen[id] ? '·sanz.' : ''}`).join(' · ') + (res.end || res.endT ? ` <span class="muted">· ${[res.end ? END[res.end].toLowerCase() : '', res.endT ? 'al turno ' + res.endT : ''].filter(Boolean).join(' ')}</span>` : '') + (res.order ? ` <span class="muted">· inizia ${esc(pn(res.order[0]))}</span>` : '') + (() => { const g = gameInfo(r, res); return (g.dur ? ` <span class="muted">· ${Math.max(1, Math.round(g.dur / 60))} min</span>` : '') + (g.tu ? ' <span class="muted">· tempo scaduto</span>' : ''); })() + '</div>'; }).join('')}${wtxt}</div>`;
     } else if (ri === cur) {
       const allOk = r.res.every((res, ti) => validRes(tIds(ri, ti), res));
       html += `<div class="card active"><h2>Turno ${ri + 1} in corso</h2>
@@ -902,7 +904,9 @@ document.addEventListener('change', e => {
   else if (f === 'tnote') t.note = el.value.trim();
   else if (f === 'tdate') t.date = el.value || today();
   else if (f === 'cmd') { const res = getRes(el.dataset.r, el.dataset.t); res.cmd = res.cmd || {}; res.ci = res.ci || {}; const v = el.value.trim(); if (v) { res.cmd[el.dataset.id] = v; const ci = ciOf(v); if (ci !== null) res.ci[el.dataset.id] = ci; else delete res.ci[el.dataset.id]; } else { delete res.cmd[el.dataset.id]; delete res.ci[el.dataset.id]; } save(); return; }
-  else if (f === 'elim') { const res = getRes(el.dataset.r, el.dataset.t); res.elim = res.elim || {}; if (el.value) res.elim[el.dataset.id] = el.value; else delete res.elim[el.dataset.id]; save(); return; }
+  else if (f === 'elim') { const res = getRes(el.dataset.r, el.dataset.t); res.elim = res.elim || {}; if (el.value) res.elim[el.dataset.id] = el.value; else { delete res.elim[el.dataset.id]; if (res.elimT) delete res.elimT[el.dataset.id]; } save(); render(); return; }
+  else if (f === 'elimT') { const res = getRes(el.dataset.r, el.dataset.t); res.elimT = res.elimT || {}; const v = parseInt(el.value, 10); if (v > 0) res.elimT[el.dataset.id] = v; else delete res.elimT[el.dataset.id]; save(); return; }
+  else if (f === 'endT') { const res = getRes(el.dataset.r, el.dataset.t); const v = parseInt(el.value, 10); if (v > 0) res.endT = v; else delete res.endT; save(); return; }
   else if (f === 'end') { getRes(el.dataset.r, el.dataset.t).end = el.value; save(); return; }
   else if (f === 'variant') { t.variant = el.value === 'fast' ? 'fast' : 'std'; save(); render(); return; }
   else if (f === 'drawres') { const res = getRes(el.dataset.r, el.dataset.t); res.draw = el.checked; res.pos = {}; delete res.doneAt; save(); render(); return; }
