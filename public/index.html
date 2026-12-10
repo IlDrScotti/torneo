@@ -266,6 +266,8 @@ body.big .timer.over .time span{display:block}
 .erow input{padding:.3em .4em;text-align:center}
 .erow input.en{text-align:left;padding-left:.6em}
 @media (max-width:600px){.erow{grid-template-columns:repeat(5,1fr) 2.2rem}.erow input.en{grid-column:1/-1}.erow button{grid-column:6}}
+
+.prow input.cmd{grid-column:1/-1;height:36px;min-height:36px;font-size:.85rem;padding:.25em .6em}
 </style>
 </head>
 <body>
@@ -344,10 +346,10 @@ function rosterAdd(names) {
   return added;
 }
 function rosterFromHistory() { rosterAdd((S.history || []).flatMap(h => (h.standings || []).map(x => x.name))); }
-function newRes() { return {pos: {}, pen: {}, draw: false}; }
+function newRes() { return {pos: {}, pen: {}, cmd: {}, draw: false}; }
 function newTour(names) {
   return {
-    v: 2, name: '', date: today(), started: false, variant: 'std',
+    v: 2, name: '', date: today(), place: '', note: '', started: false, variant: 'std',
     players: (names || []).map(n => ({id: uid(), name: n, letter: ''})),
     rounds: [], tbk: {}
   };
@@ -455,7 +457,7 @@ const gpts = (n, res, id) => res.pen[id] ? 0 : pts(n, res.pos[id]);
 const curRound = () => { const i = S.tour.rounds.findIndex(r => !r.closed); return i < 0 ? S.tour.rounds.length : i; };
 const allClosed = () => S.tour.started && S.tour.rounds.length > 0 && S.tour.rounds.every(r => r.closed);
 const getRes = (r, t) => S.tour.rounds[+r].res[+t];
-const anyInput = () => S.tour.rounds.some(r => r.closed || r.res.some(x => Object.keys(x.pos).length || Object.keys(x.pen).length || x.draw));
+const anyInput = () => S.tour.rounds.some(r => r.closed || r.res.some(x => Object.keys(x.pos).length || Object.keys(x.pen).length || Object.keys(x.cmd || {}).length || x.draw || x.end || (x.order || []).length));
 
 // piazzamenti validi: tutti assegnati e coerenti con le parità (1°, 2°, 2°, 4°: la posizione dopo un pari merito si salta)
 function validRes(ids, res) {
@@ -548,6 +550,9 @@ function archiveNight() {
   S.history.push({
     id: uid(), ts: Date.now(), date: t.date || today(), name: t.name.trim(), noFinal: true,
     rounds: t.rounds.filter(r => r.closed).length, champion: st.filter(x => x.rank === 1).map(x => x.name).join(' · '),
+    place: (t.place || '').trim(), note: (t.note || '').trim(),
+    games: t.rounds.flatMap((r, ri) => !r.closed ? [] : r.res.map((res, ti) => { const ids = tIds(ri, ti); return {r: ri + 1, t: ti + 1, draw: !!res.draw, end: res.end || '', o: (res.order || []).map(pn), dur: gameInfo(r, res).dur, tu: gameInfo(r, res).tu,
+      p: ids.map(id => ({n: pn(id), pos: res.pos[id], pts: gpts(ids.length, res, id), pen: !!res.pen[id], c: (res.cmd || {})[id] || ''}))}; })),
     standings: st.map(x => ({name: x.name, pts: x.pts, wins: x.wins, bonus: 0, rank: x.rank, finalist: false, finalPos: x.rank === 1 ? 1 : null, places: x.per.filter(Boolean).map(q => q.pos)}))
   });
   sortHistory(); rosterFromHistory(); S.tour = newTour(t.players.map(p => p.name)); save(); view = 'albo'; render(); window.scrollTo(0, 0);
@@ -630,13 +635,20 @@ function vAlbo0() {
       </tbody></table></div></div>
     <div class="card"><h2>Albo delle serate</h2>${HIST().map(h => {
       const fin = h.noFinal ? [] : h.standings.filter(s => s.finalPos).sort((a, b) => a.finalPos - b.finalPos);
-      return `<div class="hist-item"><div><strong>${esc(h.name || 'Serata')}</strong> <span class="muted small">· ${fmtDate(h.date)}</span>
-        <div class="small">Campione: <span style="color:var(--gold);font-weight:600">${esc(h.champion)}</span></div>
+      return `<div class="hist-item"><div><strong>${esc(h.name || 'Serata')}</strong> <span class="muted small">· ${fmtDate(h.date)}${h.place ? ' · ' + esc(h.place) : ''}</span>
+        <div class="small">Campione: <span style="color:var(--gold);font-weight:600">${esc(h.champion)}</span></div>${h.note ? `<div class="small muted">${esc(h.note)}</div>` : ''}
         <div class="small muted">${h.noFinal ? `${h.rounds} ${h.rounds === 1 ? 'turno' : 'turni'}: ` + h.standings.map(s => `${esc(s.name)} ${s.pts}`).join(' · ') : 'Finale: ' + fin.map(s => `${s.finalPos}° ${esc(s.name)}`).join(' · ')}</div></div>
         ${ADMIN ? `<div class="row"><button class="sm ghost" data-act="histedit" data-id="${h.id}">Modifica</button><button class="sm danger ghost" data-act="histdel" data-id="${h.id}">Elimina</button></div>` : ''}</div>`;
     }).join('')}</div>`;
 }
 
+// durata e tempo scaduto del singolo tavolo: contano da quando parte il timer a quando il suo risultato è completo
+function gameInfo(r, res) {
+  const dur = res.doneAt && r.startedAt ? Math.round((res.doneAt - r.startedAt) / 1000) : (r.dur || null);
+  const tu = r.timeUpAt && res.doneAt ? res.doneAt >= r.timeUpAt : !!r.timeUp;
+  return {dur, tu};
+}
+const END = {normale: 'Vittoria normale', combo: 'Combo o effetto', tempo: 'Tempo scaduto', concessione: 'Concessione'};
 function tform(r, ti, ids, res) {
   const n = ids.length, ok = validRes(ids, res), lo = res.draw ? 2 : 1;
   return `<div class="table-card"><h3>Tavolo ${+ti + 1} · da ${n}</h3>${ids.map(id => {
@@ -645,11 +657,25 @@ function tform(r, ti, ids, res) {
     return `<div class="prow"><span class="pn">${esc(pn(id))}</span>
       <select data-f="pos" data-r="${r}" data-t="${ti}" data-id="${id}" aria-label="Piazzamento di ${esc(pn(id))}"><option value="">—</option>${Array.from({length: n}, (_, i) => `<option value="${lo + i}" ${pos === lo + i ? 'selected' : ''}>${lo + i}°</option>`).join('')}</select>
       <label class="bn"><input type="checkbox" data-f="pen" data-r="${r}" data-t="${ti}" data-id="${id}" ${res.pen[id] ? 'checked' : ''}> Sanzione: 0 punti</label>
-      <span class="pp">${pp !== null ? '+' + pp : ''}</span></div>`;
+      <span class="pp">${pp !== null ? '+' + pp : ''}</span>
+      <input class="cmd" data-f="cmd" list="cmd-dl" data-r="${r}" data-t="${ti}" data-id="${id}" value="${esc((res.cmd || {})[id] || '')}" placeholder="Comandante" maxlength="60" aria-label="Comandante di ${esc(pn(id))}"></div>`;
   }).join('')}
     <label class="bn" style="display:flex;margin-top:.8rem"><input type="checkbox" data-f="drawres" data-r="${r}" data-t="${ti}" ${res.draw ? 'checked' : ''}> Pareggio: nessun 1° posto</label>
+    <div style="margin-top:.7rem"><select data-f="end" data-r="${r}" data-t="${ti}" aria-label="Come è finita"><option value="">Come è finita…</option>${Object.entries(END).map(([v, l]) => `<option value="${v}" ${res.end === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+    <div class="row" style="margin-top:.6rem"><button type="button" class="sm ghost" data-act="order" data-r="${r}" data-t="${ti}">${res.order ? 'Risorteggia ordine' : 'Sorteggia ordine'}</button></div>
+    ${res.order ? `<div class="small muted" style="margin-top:.4rem">${res.order.map(id => esc(pn(id))).join(' → ')}</div>` : ''}
     ${ok ? '' : `<p class="muted small" style="margin-bottom:0">${resHint(ids, res)}</p>`}</div>`;
 }
+
+// comandanti già usati (storico + serata in corso), per i suggerimenti
+function cmdList() {
+  const set = new Set();
+  (S.history || []).forEach(h => (h.games || []).forEach(g => g.p.forEach(x => { if (x.c) set.add(x.c); })));
+  S.tour.rounds.forEach(r => r.res.forEach(res => Object.values(res.cmd || {}).forEach(v => { if (v) set.add(v); })));
+  return [...set].sort((a, b) => a.localeCompare(b, 'it', {sensitivity: 'base'}));
+}
+
+const placeList = () => [...new Set((S.history || []).map(h => h.place).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'it', {sensitivity: 'base'}));
 
 // prima del sorteggio: chi gioca e, per 6 giocatori, quale formato
 function vPrep() {
@@ -657,8 +683,9 @@ function vPrep() {
   const sel = new Set(t.players.map(p => nkey(p.name)));
   const sch = SCHED[schedKey(n, t.variant)];
   const plan = n < 3 ? '' : `${n} giocatori · ${sch ? sch.length : 2} turni`;
-  return `<div class="card active"><h2>Nuovo torneo</h2>
+  return `<datalist id="place-dl">${placeList().map(v => `<option value="${esc(v)}">`).join('')}</datalist><div class="card active"><h2>Nuovo torneo</h2>
     <div class="grid fields">
+      <div><label for="f-tplace">Luogo</label><input id="f-tplace" data-f="tplace" list="place-dl" value="${esc(t.place || '')}" maxlength="50" placeholder="facoltativo"></div>
       <div><label for="f-tname">Nome</label><input id="f-tname" data-f="tname" value="${esc(t.name)}" maxlength="50" placeholder="facoltativo"></div>
       <div><label for="f-tdate">Data</label><input id="f-tdate" data-f="tdate" type="date" value="${esc(t.date)}"></div>
     </div>
@@ -674,9 +701,10 @@ function vTorneo() {
   if (!t.started) return vPrep();
   const st = standings(), cur = curRound(), NR = t.rounds.length;
   const locked = anyInput();
-  let html = `<div class="card"><div class="row between"><div><h2>${esc(t.name.trim() || 'Serata del ' + fmtDate(t.date))}</h2>
+  let html = `<datalist id="cmd-dl">${cmdList().map(v => `<option value="${esc(v)}">`).join('')}</datalist><div class="card"><div class="row between"><div><h2>${esc(t.name.trim() || 'Serata del ' + fmtDate(t.date))}</h2>
     <div class="muted small">${t.players.length} giocatori · ${NR} ${NR === 1 ? 'turno' : 'turni'}</div></div>
-    <div class="row">${locked ? '' : `<button data-act="draw">Risorteggia</button><button class="ghost" data-act="tpBack">Cambia giocatori</button>`}</div></div></div>`;
+    <div class="row">${locked ? '' : `<button data-act="draw">Risorteggia</button><button class="ghost" data-act="tpBack">Cambia giocatori</button>`}</div></div>
+    <div style="margin-top:.8rem"><input data-f="tnote" value="${esc(t.note || '')}" maxlength="140" placeholder="Nota della serata (facoltativo)" aria-label="Nota della serata"></div></div>`;
 
   t.rounds.forEach((r, ri) => {
     const w = watchers(ri), wtxt = w.length ? `<div class="small muted" style="margin-top:.3rem">Guardano: ${w.map(p => esc(p.name)).join(', ')}</div>` : '';
@@ -685,7 +713,7 @@ function vTorneo() {
       html += `<div class="card"><div class="row between"><h2>Turno ${ri + 1} <span class="muted small">chiuso</span></h2>
         ${ri === cur - 1 ? `<button class="sm ghost" data-act="reopen">Riapri</button>` : ''}</div>
         ${r.res.map((res, ti) => { const ids = tIds(ri, ti); return `<div class="small" style="margin:.3rem 0"><span class="muted">Tavolo ${ti + 1}:</span> ` +
-          [...ids].sort((a, b) => res.pos[a] - res.pos[b]).map(id => `${res.pos[id]}° <strong>${esc(pn(id))}</strong> ${gpts(ids.length, res, id)}${res.pen[id] ? '·sanz.' : ''}`).join(' · ') + '</div>'; }).join('')}${wtxt}</div>`;
+          [...ids].sort((a, b) => res.pos[a] - res.pos[b]).map(id => `${res.pos[id]}° <strong>${esc(pn(id))}</strong>${(res.cmd || {})[id] ? ` <span class="muted">(${esc(res.cmd[id])})</span>` : ''} ${gpts(ids.length, res, id)}${res.pen[id] ? '·sanz.' : ''}`).join(' · ') + (res.end ? ` <span class="muted">· ${END[res.end].toLowerCase()}</span>` : '') + (res.order ? ` <span class="muted">· inizia ${esc(pn(res.order[0]))}</span>` : '') + (() => { const g = gameInfo(r, res); return (g.dur ? ` <span class="muted">· ${Math.max(1, Math.round(g.dur / 60))} min</span>` : '') + (g.tu ? ' <span class="muted">· tempo scaduto</span>' : ''); })() + '</div>'; }).join('')}${wtxt}</div>`;
     } else if (ri === cur) {
       const allOk = r.res.every((res, ti) => validRes(tIds(ri, ti), res));
       html += `<div class="card active"><h2>Turno ${ri + 1} in corso</h2>
@@ -808,9 +836,10 @@ document.addEventListener('click', e => {
     names.forEach(nm => { const r = S.roster.find(x => nkey(x) === nkey(nm)); if (r && !t.players.some(p => nkey(p.name) === nkey(r))) t.players.push({id: uid(), name: r}); });
     save(); render(); $('#tp-new')?.focus();
   }
+  else if (a === 'order') { const res = getRes(b.dataset.r, b.dataset.t); res.order = shuffle(tIds(+b.dataset.r, +b.dataset.t)); save(); render(); }
   else if (a === 'closeRound') {
     const ri = +b.dataset.r, r = t.rounds[ri];
-    if (r.res.every((res, ti) => validRes(tIds(ri, ti), res))) { r.closed = true; save(); render(); window.scrollTo(0, 0); }
+    if (r.res.every((res, ti) => validRes(tIds(ri, ti), res))) { r.closed = true; r.closedAt = Date.now(); r.dur = r.startedAt ? Math.round((r.closedAt - r.startedAt) / 1000) : null; save(); render(); window.scrollTo(0, 0); }
   }
   else if (a === 'reopen') { const i = curRound() - 1; if (i >= 0) { t.rounds[i].closed = false; t.tbk = {}; } save(); render(); }
   else if (a === 'qualify') { const g = standings().cutTie || []; g.forEach(x => t.tbk[x.id] = x.id === b.dataset.id ? 1 : 0); save(); render(); }
@@ -843,16 +872,23 @@ document.addEventListener('change', e => {
   const f = el.dataset.f; if (!f) return;
   const t = S.tour;
   if (f === 'tname') t.name = el.value;
+  else if (f === 'tplace') t.place = el.value.trim();
+  else if (f === 'tnote') t.note = el.value.trim();
   else if (f === 'tdate') t.date = el.value || today();
+  else if (f === 'cmd') { const res = getRes(el.dataset.r, el.dataset.t); res.cmd = res.cmd || {}; const v = el.value.trim(); if (v) res.cmd[el.dataset.id] = v; else delete res.cmd[el.dataset.id]; save(); return; }
+  else if (f === 'end') { getRes(el.dataset.r, el.dataset.t).end = el.value; save(); return; }
   else if (f === 'variant') { t.variant = el.value === 'fast' ? 'fast' : 'std'; save(); render(); return; }
-  else if (f === 'drawres') { const res = getRes(el.dataset.r, el.dataset.t); res.draw = el.checked; res.pos = {}; save(); render(); return; }
+  else if (f === 'drawres') { const res = getRes(el.dataset.r, el.dataset.t); res.draw = el.checked; res.pos = {}; delete res.doneAt; save(); render(); return; }
   else if (f === 'pname') {
     const p = t.players.find(x => x.id === el.dataset.id);
     if (p) { p.name = el.value.trim() || 'Giocatore ' + (t.players.indexOf(p) + 1); el.value = p.name; }
   }
   else if (f === 'pos' || f === 'pen') {
     const res = getRes(el.dataset.r, el.dataset.t), id = el.dataset.id;
-    if (f === 'pos') { if (el.value) res.pos[id] = +el.value; else delete res.pos[id]; }
+    if (f === 'pos') {
+      if (el.value) res.pos[id] = +el.value; else delete res.pos[id];
+      if (validRes(tIds(+el.dataset.r, +el.dataset.t), res)) res.doneAt = res.doneAt || Date.now(); else delete res.doneAt;
+    }
     else { if (el.checked) res.pen[id] = true; else delete res.pen[id]; }
     save(); render(); return;
   }
@@ -906,7 +942,7 @@ $('#loginForm').addEventListener('submit', async e => {
 const cnt = (s, k) => Array.isArray(s.places) ? s.places.filter(q => Math.min(q, 4) === k).length : (k === 1 ? (s.wins || 0) : 0);
 function openEdit(id) {
   const h = S.history.find(x => x.id === id); if (!h) return;
-  EDIT = {id, date: h.date, name: h.name || '', rounds: h.rounds || 2,
+  EDIT = {id, date: h.date, name: h.name || '', place: h.place || '', note: h.note || '', rounds: h.rounds || 2,
     rows: h.standings.map(s => ({name: s.name, pts: s.pts, c: [1, 2, 3, 4].map(k => cnt(s, k))}))};
   drawEdit(); $('#edit').showModal();
 }
@@ -915,7 +951,9 @@ function drawEdit() {
   $('#edit').innerHTML = `<form id="editForm"><h2>Modifica serata</h2>
     <div class="grid fields"><div><label for="e-date">Data</label><input id="e-date" type="date" value="${esc(e.date)}"></div>
       <div><label for="e-name">Nome</label><input id="e-name" maxlength="50" value="${esc(e.name)}"></div>
-      <div><label for="e-rounds">Turni</label><input id="e-rounds" type="number" min="1" max="6" value="${e.rounds}"></div></div>
+      <div><label for="e-rounds">Turni</label><input id="e-rounds" type="number" min="1" max="6" value="${e.rounds}"></div>
+      <div><label for="e-place">Luogo</label><input id="e-place" maxlength="50" value="${esc(e.place)}"></div>
+      <div style="grid-column:1/-1"><label for="e-note">Nota</label><input id="e-note" maxlength="140" value="${esc(e.note)}"></div></div>
     <div class="erows">${e.rows.map((r, i) => `<div class="erow"><input class="en" data-e="name" data-i="${i}" value="${esc(r.name)}" placeholder="Nome" aria-label="Nome">
       <input data-e="pts" data-i="${i}" type="number" inputmode="numeric" value="${r.pts}" placeholder="pt" aria-label="Punti">
       ${r.c.map((v, k) => `<input data-e="c${k}" data-i="${i}" type="number" min="0" inputmode="numeric" value="${v || ''}" placeholder="${k + 1}°" aria-label="Volte ${k + 1}°">`).join('')}
@@ -925,7 +963,7 @@ function drawEdit() {
 }
 $('#edit').addEventListener('input', e => {
   const t = e.target, i = +t.dataset.i, k = t.dataset.e;
-  if (t.id === 'e-date') EDIT.date = t.value; else if (t.id === 'e-name') EDIT.name = t.value; else if (t.id === 'e-rounds') EDIT.rounds = +t.value || 1;
+  if (t.id === 'e-date') EDIT.date = t.value; else if (t.id === 'e-name') EDIT.name = t.value; else if (t.id === 'e-place') EDIT.place = t.value; else if (t.id === 'e-note') EDIT.note = t.value; else if (t.id === 'e-rounds') EDIT.rounds = +t.value || 1;
   else if (k === 'name') EDIT.rows[i].name = t.value;
   else if (k === 'pts') EDIT.rows[i].pts = parseInt(t.value, 10) || 0;
   else if (k && k[0] === 'c') EDIT.rows[i].c[+k[1]] = Math.max(0, parseInt(t.value, 10) || 0);
@@ -944,7 +982,7 @@ $('#edit').addEventListener('submit', e => {
   const st = rows.map(r => ({name: r.name.trim(), pts: r.pts, wins: r.c[0], bonus: 0, rank: 0, finalist: false, finalPos: null,
     places: r.c.flatMap((n, k) => Array(n).fill(k + 1))}));
   st.forEach((x, i) => { x.rank = i > 0 && x.pts === st[i-1].pts ? st[i-1].rank : i + 1; if (x.rank === 1) x.finalPos = 1; });
-  Object.assign(h, {date: EDIT.date || h.date, name: EDIT.name.trim(), rounds: EDIT.rounds, noFinal: true, standings: st,
+  Object.assign(h, {date: EDIT.date || h.date, name: EDIT.name.trim(), place: EDIT.place.trim(), note: EDIT.note.trim(), rounds: EDIT.rounds, noFinal: true, standings: st,
     champion: st.filter(x => x.rank === 1).map(x => x.name).join(' · ')});
   sortHistory(); rosterFromHistory(); save(); $('#edit').close(); render();
 });
@@ -998,8 +1036,11 @@ function trumpet() {
     lfo.start(t); lfo.stop(t + d + .1);
   });
 }
+const openRound = () => S.tour.started ? S.tour.rounds.find(r => !r.closed) : null;
+function markStart() { const r = openRound(); if (r && !r.startedAt) { r.startedAt = Date.now(); save(); } }
+function markTimeUp() { const r = openRound(); if (r) { r.timeUp = true; r.timeUpAt = r.timeUpAt || Date.now(); save(); } }
 function alarm() {
-  alarming = true;
+  alarming = true; markTimeUp();
   const ring = () => { trumpet(); if (navigator.vibrate) navigator.vibrate([300, 100, 300, 100, 600]); };
   ring();
   updateTimer();
@@ -1032,7 +1073,7 @@ $('#tGo').onclick = () => {
   unlockAudio(); const t = S.timer;
   if (alarming) stopAlarm();
   if (t.end) { t.left = tLeft(); t.end = null; wakeOff(); }
-  else { if (t.left <= 0) t.left = t.dur; t.end = Date.now() + t.left; wakeOn(); }
+  else { if (t.left <= 0) t.left = t.dur; t.end = Date.now() + t.left; wakeOn(); markStart(); }
   save(); updateTimer();
 };
 $('#tReset').onclick = () => { stopAlarm(); wakeOff(); S.timer.left = S.timer.dur; S.timer.end = null; save(); updateTimer(); };
