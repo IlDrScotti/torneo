@@ -733,7 +733,7 @@ function vPrep() {
       <div><label for="f-tname">Nome</label><input id="f-tname" data-f="tname" value="${esc(t.name)}" maxlength="50" placeholder="facoltativo"></div>
       <div><label for="f-tdate">Data</label><input id="f-tdate" data-f="tdate" type="date" value="${esc(t.date)}"></div>
     </div>
-    <div class="rost">${ros.length ? ros.map(r => `<span class="rp ${sel.has(nkey(r)) ? 'on' : ''}"><button data-act="tpTog" data-n="${esc(r)}" aria-pressed="${sel.has(nkey(r))}">${esc(r)}</button>}</span>`).join('') : ''}</div>
+    <div class="rost">${ros.length ? ros.map(r => `<span class="rp ${sel.has(nkey(r)) ? 'on' : ''}"><button data-act="tpTog" data-n="${esc(r)}" aria-pressed="${sel.has(nkey(r))}">${esc(r)}</button></span>`).join('') : ''}</div>
     ${byeN > 0 && n >= 3 ? `<details class="late" ${nLate ? 'open' : ''}><summary>Qualcuno arriva tardi?${nLate ? ` · ${nLate}` : ''}</summary><div class="rost" style="margin-top:.5rem">${t.players.map(p => `<span class="rp ${p.late ? 'on' : ''}"><button data-act="tpLate" data-n="${esc(p.name)}" aria-pressed="${!!p.late}">${esc(p.name)}</button></span>`).join('')}</div><div class="small muted" style="margin-top:.4rem">Segnato così, sta fuori al turno 1.</div></details>` : ''}
     <div class="row" style="margin-top:.8rem"><input id="tp-new" maxlength="200" placeholder="Nuovo giocatore" style="flex:1;min-width:12rem"><button data-act="tpAdd">Aggiungi</button></div>
     ${n === 6 ? `<div style="margin-top:1rem;max-width:26rem"><label for="f-var">Formato</label><select id="f-var" data-f="variant"><option value="std" ${t.variant !== 'fast' ? 'selected' : ''}>Standard · 3 turni</option><option value="fast" ${t.variant === 'fast' ? 'selected' : ''}>Veloce · 2 turni</option></select></div>` : ''}
