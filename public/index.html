@@ -728,7 +728,7 @@ function vTorneo() {
   const locked = anyInput();
   let html = `<div class="card"><div class="row between"><div><h2>${esc(t.name.trim() || 'Serata del ' + fmtDate(t.date))}</h2>
     <div class="muted small">${t.players.length} giocatori · ${NR} ${NR === 1 ? 'turno' : 'turni'}</div></div>
-    <div class="row">${locked ? '' : `<button data-act="draw">Risorteggia</button><button class="ghost" data-act="tpBack">Cambia giocatori</button>`}</div></div>
+    <div class="row">${locked ? '' : `<button data-act="draw">Risorteggia</button><button class="ghost" data-act="tpBack">Cambia giocatori</button>`}<button class="danger ghost" data-act="trash">Elimina serata</button></div></div>
     <div style="margin-top:.8rem"><input data-f="tnote" value="${esc(t.note || '')}" maxlength="140" placeholder="Nota della serata (facoltativo)" aria-label="Nota della serata"></div></div>`;
 
   t.rounds.forEach((r, ri) => {
@@ -875,7 +875,8 @@ document.addEventListener('click', e => {
   else if (a === 'export') exportData();
   else if (a === 'pubpull') { pullAdmin().then(() => { render(); setSync('● salvato'); }).catch(() => setSync('● offline', true)); }
   else if (a === 'import') $('#importFile').click();
-  else if (a === 'resetnight') { if (confirm('Azzerare turni e finale della serata corrente? I nomi restano.')) { S.tour = newTour(t.players.map(p => p.name)); save(); render(); } }
+  else if (a === 'trash') { if (confirm('Eliminare questa serata? Turni, risultati e comandanti inseriti andranno persi. Lo storico non cambia.')) { S.tour = newTour(); save(); render(); window.scrollTo(0, 0); } }
+  else if (a === 'resetnight') { if (confirm('Azzerare i turni della serata corrente? I nomi restano.')) { S.tour = newTour(t.players.map(p => p.name)); save(); render(); } }
   else if (a === 'resetall') { if (confirm('Cancellare TUTTO, albo compreso?') && confirm('Davvero? Non si può annullare.')) { S = fresh(); save(); render(); updateTimer(); } }
   else if (a === 'noFinal') {
     if (!t.rounds.some(r => r.closed)) return;
