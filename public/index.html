@@ -275,7 +275,13 @@ body.big .timer.over .time span{display:block}
 .erow input.en{text-align:left;padding-left:.6em}
 @media (max-width:600px){.erow{grid-template-columns:repeat(5,1fr) 2.2rem}.erow input.en{grid-column:1/-1}.erow button{grid-column:6}}
 
-.prow input.cmd{grid-column:1/-1;height:36px;min-height:36px;font-size:.85rem;padding:.25em .6em}
+.prow input.cmd,.prow select.elim{grid-column:1/-1;height:36px;min-height:36px;font-size:.85rem;padding:.25em .6em}
+#cmd-pop{position:fixed;z-index:60;max-height:15rem;overflow:auto;background:var(--deep,#05030f);color:var(--white,#fff);border:1px solid var(--accent,#ff5a14);box-shadow:0 8px 24px #0008}
+[data-theme="ed2"] #cmd-pop{background:var(--paper);color:var(--ink);border-color:var(--ink)}
+#cmd-pop div{padding:.45rem .7rem;cursor:pointer;display:flex;justify-content:space-between;gap:.8rem;font-size:.9rem}
+#cmd-pop div.on,#cmd-pop div:hover{background:var(--accent,#ff5a14);color:var(--accent-ink,#000)}
+[data-theme="ed2"] #cmd-pop div.on,[data-theme="ed2"] #cmd-pop div:hover{background:var(--ink);color:var(--paper)}
+#cmd-pop small{opacity:.7;letter-spacing:.08em}
 
 #sync{position:fixed;left:.7rem;bottom:.6rem;z-index:40;padding:.2rem .6rem;font-size:.72rem;background:var(--deep,#05030f);color:var(--muted,#9a93c0);border:1px solid currentColor;opacity:.85;pointer-events:none}
 #sync:empty{display:none}
@@ -359,7 +365,7 @@ function rosterAdd(names) {
   return added;
 }
 function rosterFromHistory() { rosterAdd((S.history || []).flatMap(h => (h.standings || []).map(x => x.name))); }
-function newRes() { return {pos: {}, pen: {}, cmd: {}, draw: false}; }
+function newRes() { return {pos: {}, pen: {}, cmd: {}, ci: {}, elim: {}, draw: false}; }
 function newTour(names) {
   return {
     v: 2, name: '', date: today(), place: '', note: '', started: false, variant: 'std',
@@ -470,7 +476,7 @@ const gpts = (n, res, id) => res.pen[id] ? 0 : pts(n, res.pos[id]);
 const curRound = () => { const i = S.tour.rounds.findIndex(r => !r.closed); return i < 0 ? S.tour.rounds.length : i; };
 const allClosed = () => S.tour.started && S.tour.rounds.length > 0 && S.tour.rounds.every(r => r.closed);
 const getRes = (r, t) => S.tour.rounds[+r].res[+t];
-const anyInput = () => S.tour.rounds.some(r => r.closed || r.res.some(x => Object.keys(x.pos).length || Object.keys(x.pen).length || Object.keys(x.cmd || {}).length || x.draw || x.end || (x.order || []).length));
+const anyInput = () => S.tour.rounds.some(r => r.closed || r.res.some(x => Object.keys(x.pos).length || Object.keys(x.pen).length || Object.keys(x.cmd || {}).length || Object.keys(x.elim || {}).length || x.draw || x.end || (x.order || []).length));
 
 // piazzamenti validi: tutti assegnati e coerenti con le parità (1°, 2°, 2°, 4°: la posizione dopo un pari merito si salta)
 function validRes(ids, res) {
@@ -565,7 +571,7 @@ function archiveNight() {
     rounds: t.rounds.filter(r => r.closed).length, champion: st.filter(x => x.rank === 1).map(x => x.name).join(' · '),
     place: (t.place || '').trim(), note: (t.note || '').trim(),
     games: t.rounds.flatMap((r, ri) => !r.closed ? [] : r.res.map((res, ti) => { const ids = tIds(ri, ti); return {r: ri + 1, t: ti + 1, draw: !!res.draw, end: res.end || '', o: (res.order || []).map(pn), dur: gameInfo(r, res).dur, tu: gameInfo(r, res).tu,
-      p: ids.map(id => ({n: pn(id), pos: res.pos[id], pts: gpts(ids.length, res, id), pen: !!res.pen[id], c: (res.cmd || {})[id] || ''}))}; })),
+      p: ids.map(id => ({n: pn(id), pos: res.pos[id], pts: gpts(ids.length, res, id), pen: !!res.pen[id], c: (res.cmd || {})[id] || '', ci: (res.ci || {})[id] ?? null, e: (res.elim || {})[id] ? pn(res.elim[id]) : ''}))}; })),
     standings: st.map(x => ({name: x.name, pts: x.pts, wins: x.wins, bonus: 0, rank: x.rank, finalist: false, finalPos: x.rank === 1 ? 1 : null, places: x.per.filter(Boolean).map(q => q.pos)}))
   });
   sortHistory(); rosterFromHistory(); S.tour = newTour(t.players.map(p => p.name)); save(); view = 'albo'; render(); window.scrollTo(0, 0);
@@ -671,7 +677,8 @@ function tform(r, ti, ids, res) {
       <select data-f="pos" data-r="${r}" data-t="${ti}" data-id="${id}" aria-label="Piazzamento di ${esc(pn(id))}"><option value="">—</option>${Array.from({length: n}, (_, i) => `<option value="${lo + i}" ${pos === lo + i ? 'selected' : ''}>${lo + i}°</option>`).join('')}</select>
       <label class="bn"><input type="checkbox" data-f="pen" data-r="${r}" data-t="${ti}" data-id="${id}" ${res.pen[id] ? 'checked' : ''}> Sanzione: 0 punti</label>
       <span class="pp">${pp !== null ? '+' + pp : ''}</span>
-      <input class="cmd" data-f="cmd" list="cmd-dl" data-r="${r}" data-t="${ti}" data-id="${id}" value="${esc((res.cmd || {})[id] || '')}" placeholder="Comandante" maxlength="60" aria-label="Comandante di ${esc(pn(id))}"></div>`;
+      <input class="cmd" data-f="cmd" autocomplete="off" data-r="${r}" data-t="${ti}" data-id="${id}" value="${esc((res.cmd || {})[id] || '')}" placeholder="Comandante" maxlength="60" aria-label="Comandante di ${esc(pn(id))}">
+      <select class="elim" data-f="elim" data-r="${r}" data-t="${ti}" data-id="${id}" aria-label="Eliminato da"><option value="">Eliminato da…</option>${ids.filter(o => o !== id).map(o => `<option value="${o}" ${(res.elim || {})[id] === o ? 'selected' : ''}>${esc(pn(o))}</option>`).join('')}</select></div>`;
   }).join('')}
     <label class="bn" style="display:flex;margin-top:.8rem"><input type="checkbox" data-f="drawres" data-r="${r}" data-t="${ti}" ${res.draw ? 'checked' : ''}> Pareggio: nessun 1° posto</label>
     <div style="margin-top:.7rem"><select data-f="end" data-r="${r}" data-t="${ti}" aria-label="Come è finita"><option value="">Come è finita…</option>${Object.entries(END).map(([v, l]) => `<option value="${v}" ${res.end === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
@@ -719,7 +726,7 @@ function vTorneo() {
   if (!t.started) return vPrep();
   const st = standings(), cur = curRound(), NR = t.rounds.length;
   const locked = anyInput();
-  let html = `<datalist id="cmd-dl">${cmdList().map(v => `<option value="${esc(v)}">`).join('')}</datalist><div class="card"><div class="row between"><div><h2>${esc(t.name.trim() || 'Serata del ' + fmtDate(t.date))}</h2>
+  let html = `<div class="card"><div class="row between"><div><h2>${esc(t.name.trim() || 'Serata del ' + fmtDate(t.date))}</h2>
     <div class="muted small">${t.players.length} giocatori · ${NR} ${NR === 1 ? 'turno' : 'turni'}</div></div>
     <div class="row">${locked ? '' : `<button data-act="draw">Risorteggia</button><button class="ghost" data-act="tpBack">Cambia giocatori</button>`}</div></div>
     <div style="margin-top:.8rem"><input data-f="tnote" value="${esc(t.note || '')}" maxlength="140" placeholder="Nota della serata (facoltativo)" aria-label="Nota della serata"></div></div>`;
@@ -893,7 +900,8 @@ document.addEventListener('change', e => {
   else if (f === 'tplace') t.place = el.value.trim();
   else if (f === 'tnote') t.note = el.value.trim();
   else if (f === 'tdate') t.date = el.value || today();
-  else if (f === 'cmd') { const res = getRes(el.dataset.r, el.dataset.t); res.cmd = res.cmd || {}; const v = el.value.trim(); if (v) res.cmd[el.dataset.id] = v; else delete res.cmd[el.dataset.id]; save(); return; }
+  else if (f === 'cmd') { const res = getRes(el.dataset.r, el.dataset.t); res.cmd = res.cmd || {}; res.ci = res.ci || {}; const v = el.value.trim(); if (v) { res.cmd[el.dataset.id] = v; const ci = ciOf(v); if (ci !== null) res.ci[el.dataset.id] = ci; else delete res.ci[el.dataset.id]; } else { delete res.cmd[el.dataset.id]; delete res.ci[el.dataset.id]; } save(); return; }
+  else if (f === 'elim') { const res = getRes(el.dataset.r, el.dataset.t); res.elim = res.elim || {}; if (el.value) res.elim[el.dataset.id] = el.value; else delete res.elim[el.dataset.id]; save(); return; }
   else if (f === 'end') { getRes(el.dataset.r, el.dataset.t).end = el.value; save(); return; }
   else if (f === 'variant') { t.variant = el.value === 'fast' ? 'fast' : 'std'; save(); render(); return; }
   else if (f === 'drawres') { const res = getRes(el.dataset.r, el.dataset.t); res.draw = el.checked; res.pos = {}; delete res.doneAt; save(); render(); return; }
@@ -1004,6 +1012,54 @@ $('#edit').addEventListener('submit', e => {
     champion: st.filter(x => x.rank === 1).map(x => x.name).join(' · ')});
   sortHistory(); rosterFromHistory(); save(); $('#edit').close(); render();
 });
+
+/* ---------- autocompletamento comandanti (Scryfall) ---------- */
+const CIMAP = () => { const m = new Map(); const add = (n, c) => { if (n && c !== undefined && c !== null) m.set(n.toLowerCase(), c); };
+  (S.history || []).forEach(h => (h.games || []).forEach(g => g.p.forEach(x => add(x.c, x.ci))));
+  S.tour.rounds.forEach(r => r.res.forEach(res => Object.entries(res.cmd || {}).forEach(([id, n]) => add(n, (res.ci || {})[id]))));
+  return m; };
+const ciOf = n => { const v = CIMAP().get(n.toLowerCase()); return v === undefined ? null : v; };
+let popEl = null, popIdx = -1, popItems = [], popFor = null, popTimer = null, popSeq = 0;
+function popHide() { if (popEl) popEl.style.display = 'none'; popItems = []; popIdx = -1; }
+function popDraw() {
+  if (!popEl) { popEl = document.createElement('div'); popEl.id = 'cmd-pop'; document.body.appendChild(popEl);
+    popEl.addEventListener('mousedown', e => { e.preventDefault(); const d = e.target.closest('[data-i]'); if (d) popPick(+d.dataset.i); }); }
+  if (!popItems.length || !popFor) { popHide(); return; }
+  const r = popFor.getBoundingClientRect();
+  Object.assign(popEl.style, {display: 'block', left: r.left + 'px', top: r.bottom + 2 + 'px', width: r.width + 'px'});
+  popEl.innerHTML = popItems.map((x, i) => `<div data-i="${i}" class="${i === popIdx ? 'on' : ''}"><span>${esc(x.n)}</span><small>${esc(x.ci === null ? '' : x.ci || 'INCOLORE')}</small></div>`).join('');
+}
+function popPick(i) {
+  const x = popItems[i], el = popFor; if (!x || !el) return;
+  el.value = x.n; popHide();
+  const res = getRes(el.dataset.r, el.dataset.t); res.cmd = res.cmd || {}; res.ci = res.ci || {};
+  res.cmd[el.dataset.id] = x.n; if (x.ci !== null) res.ci[el.dataset.id] = x.ci; else delete res.ci[el.dataset.id]; save();
+}
+async function popSearch(el) {
+  const q = el.value.trim(), seq = ++popSeq; popFor = el;
+  if (q.length < 2) { popHide(); return; }
+  const low = q.toLowerCase(), cm = CIMAP();
+  const local = cmdList().filter(n => n.toLowerCase().includes(low)).slice(0, 4).map(n => ({n, ci: cm.has(n.toLowerCase()) ? cm.get(n.toLowerCase()) : null}));
+  popItems = local; popIdx = -1; popDraw();
+  try {
+    const r = await fetch('https://api.scryfall.com/cards/search?unique=cards&order=edhrec&q=' + encodeURIComponent('is:commander ' + q), {headers: {Accept: 'application/json'}});
+    if (seq !== popSeq) return;
+    if (!r.ok) return;
+    const j = await r.json(), seen = new Set(local.map(x => x.n.toLowerCase()));
+    const rem = (j.data || []).map(c => ({n: c.name, ci: (c.color_identity || []).join('')})).filter(x => !seen.has(x.n.toLowerCase())).slice(0, 8 - local.length);
+    popItems = local.concat(rem); popDraw();
+  } catch {}
+}
+document.addEventListener('input', e => { const el = e.target; if (!el.matches || !el.matches('input.cmd')) return; clearTimeout(popTimer); popTimer = setTimeout(() => popSearch(el), 220); });
+document.addEventListener('keydown', e => {
+  if (!popItems.length || !popEl || popEl.style.display === 'none') return;
+  if (e.key === 'ArrowDown') { popIdx = (popIdx + 1) % popItems.length; popDraw(); e.preventDefault(); }
+  else if (e.key === 'ArrowUp') { popIdx = (popIdx - 1 + popItems.length) % popItems.length; popDraw(); e.preventDefault(); }
+  else if (e.key === 'Enter' && popIdx >= 0) { popPick(popIdx); e.preventDefault(); }
+  else if (e.key === 'Escape') popHide();
+});
+document.addEventListener('focusout', e => { if (e.target.matches && e.target.matches('input.cmd')) setTimeout(popHide, 120); });
+window.addEventListener('scroll', () => popHide(), true);
 function exportData() {
   const blob = new Blob([JSON.stringify(S, null, 1)], {type: 'application/json'});
   const a = document.createElement('a');
