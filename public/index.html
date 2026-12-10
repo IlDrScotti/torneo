@@ -549,6 +549,30 @@ function makeRounds(players, variant) {
   return sch.map(tbls => { const tables = tbls.map(sl => [...sl].map(L)); return {closed: false, tables, res: tables.map(() => newRes())}; });
 }
 // sorteggia i tavoli di tutti i turni: prova molte combinazioni e tiene quella con meno avversari ripetuti
+// un giocatore che non viene più: se non ha ancora giocato, si toglie e si rigenerano i turni dopo il primo
+function dropEligible() {
+  const t = S.tour; if (!t.started || !t.rounds.length) return [];
+  const sch = SCHED[schedKey(t.players.length - 1, t.variant)]; if (!sch) return [];
+  const r0 = t.rounds[0], sizes = a => a.map(x => x.length).sort().join();
+  if (sizes(r0.tables) !== sizes(sch[0])) return [];
+  return t.players.filter(p => !r0.tables.some(tb => tb.includes(p.id)));
+}
+function dropPlayer(id) {
+  const t = S.tour, p = t.players.find(x => x.id === id);
+  if (!p || !dropEligible().some(x => x.id === id)) return false;
+  if (t.rounds.slice(1).some(r => r.closed || r.res.some(x => Object.keys(x.pos).length || Object.keys(x.pen).length || Object.keys(x.cmd || {}).length || Object.keys(x.elim || {}).length || x.end || x.endT))) return false;
+  t.players = t.players.filter(x => x.id !== id);
+  const sch = SCHED[schedKey(t.players.length, t.variant)], r0 = t.rounds[0];
+  const all = 'ABCDEFGH'.slice(0, t.players.length), used = new Set();
+  const tabs = sch[0].map(l => [...l]).sort((a, b) => b.length - a.length), played = r0.tables.map(tb => tb).sort((a, b) => b.length - a.length);
+  tabs.forEach((letters, i) => played[i].forEach((pid, k) => { t.players.find(x => x.id === pid).letter = letters[k]; used.add(letters[k]); }));
+  const rest = shuffle(all.split('').filter(l => !used.has(l)));
+  t.players.filter(x => !r0.tables.some(tb => tb.includes(x.id))).forEach((x, i) => { x.letter = rest[i]; });
+  const L = l => t.players.find(x => x.letter === l).id;
+  t.rounds = [r0].concat(sch.slice(1).map(tbls => { const tables = tbls.map(sl => [...sl].map(L)); return {closed: false, tables, res: tables.map(() => newRes())}; }));
+  t.tbk = {};
+  return true;
+}
 function drawTables(players, nRounds) {
   const ids = players.map(p => p.id), sizes = tableSizes(ids.length), met = {}, small = {};
   const key = (a, b) => a < b ? a + '|' + b : b + '|' + a;
@@ -749,7 +773,8 @@ function vTorneo() {
   let html = `<div class="card"><div class="row between"><div><h2>${esc(t.name.trim() || 'Serata del ' + fmtDate(t.date))}</h2>
     <div class="muted small">${t.players.length} giocatori · ${NR} ${NR === 1 ? 'turno' : 'turni'}</div></div>
     <div class="row">${locked ? '' : `<button data-act="draw">Risorteggia</button><button class="ghost" data-act="tpBack">Cambia giocatori</button>`}<button class="danger ghost" data-act="trash">Elimina serata</button></div></div>
-    <div style="margin-top:.8rem"><input data-f="tnote" value="${esc(t.note || '')}" maxlength="140" placeholder="Nota della serata (facoltativo)" aria-label="Nota della serata"></div></div>`;
+    <div style="margin-top:.8rem"><input data-f="tnote" value="${esc(t.note || '')}" maxlength="140" placeholder="Nota della serata (facoltativo)" aria-label="Nota della serata"></div>
+    ${locked && dropEligible().length ? `<details class="late"><summary>Qualcuno non viene più?</summary><div class="rost" style="margin-top:.5rem">${dropEligible().map(p => `<span class="rp"><button data-act="dropP" data-id="${p.id}">${esc(p.name)}</button></span>`).join('')}</div><div class="small muted" style="margin-top:.4rem">Si toglie e i turni dopo il primo si rifanno a ${t.players.length - 1} giocatori. Il turno 1 resta com'è.</div></details>` : ''}</div>`;
 
   t.rounds.forEach((r, ri) => {
     const w = watchers(ri), wtxt = w.length ? `<div class="small muted" style="margin-top:.3rem">Guardano: ${w.map(p => esc(p.name)).join(', ')}</div>` : '';
@@ -870,6 +895,10 @@ document.addEventListener('click', e => {
     t.rounds = makeRounds(t.players, t.variant); t.started = true; t.tbk = {}; save(); render();
   }
   else if (a === 'tpBack') { if (anyInput()) return; t.started = false; t.rounds = []; t.tbk = {}; t.players.forEach(p => { p.letter = ''; }); save(); render(); }
+  else if (a === 'dropP') {
+    const p = t.players.find(x => x.id === b.dataset.id);
+    if (p && confirm(`Togliere ${p.name} e rifare i turni dopo il primo a ${t.players.length - 1} giocatori?`)) { if (dropPlayer(p.id)) { save(); render(); } else alert('Non si può togliere: ha già giocato o i turni successivi hanno già dei risultati.'); }
+  }
   else if (a === 'tpLate') { const p = t.players.find(x => nkey(x.name) === nkey(b.dataset.n)); if (p) { p.late = !p.late; save(); render(); } }
   else if (a === 'tpTog') {
     const k = nkey(b.dataset.n), i = t.players.findIndex(p => nkey(p.name) === k);
