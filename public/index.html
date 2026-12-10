@@ -268,6 +268,10 @@ body.big .timer.over .time span{display:block}
 @media (max-width:600px){.erow{grid-template-columns:repeat(5,1fr) 2.2rem}.erow input.en{grid-column:1/-1}.erow button{grid-column:6}}
 
 .prow input.cmd{grid-column:1/-1;height:36px;min-height:36px;font-size:.85rem;padding:.25em .6em}
+
+#sync{position:fixed;left:.7rem;bottom:.6rem;z-index:40;padding:.2rem .6rem;font-size:.72rem;background:var(--deep,#05030f);color:var(--muted,#9a93c0);border:1px solid currentColor;opacity:.85;pointer-events:none}
+#sync:empty{display:none}
+#sync.bad{color:#ff6b4a;opacity:1}
 </style>
 </head>
 <body>
@@ -297,6 +301,7 @@ body.big .timer.over .time span{display:block}
   </div>
 </section>
 
+<span id="sync" class="small" aria-live="polite"></span>
 <main id="app"></main>
 <input type="file" id="importFile" accept="application/json" hidden>
 <dialog id="edit"></dialog>
@@ -589,7 +594,7 @@ function render() {
   document.body.dataset.view = view;
   document.body.classList.toggle('locked', !ADMIN);
   $('#nav').innerHTML = ADMIN
-    ? TABS.map(([k, l]) => `<button data-nav="${k}" class="${view === k ? 'on' : ''}">${l}</button>`).join('') + '<span id="sync" class="small muted" style="align-self:center;padding:0 .6rem"></span><button class="ghost" data-lock="out">Esci</button>'
+    ? TABS.map(([k, l]) => `<button data-nav="${k}" class="${view === k ? 'on' : ''}">${l}</button>`).join('') + '<button class="ghost" data-lock="out">Esci</button>'
     : '<button class="ghost" data-lock="in">Accedi</button>';
   $('#app').innerHTML = {albo: vAlbo, torneo: vTorneo, classifica: vClassifica, setup: vSetup}[view]();
 }
@@ -679,7 +684,12 @@ const placeList = () => [...new Set((S.history || []).map(h => h.place).filter(B
 
 // prima del sorteggio: chi gioca e, per 6 giocatori, quale formato
 function vPrep() {
-  const t = S.tour, ros = S.roster || [], n = t.players.length;
+  const t = S.tour;
+  const seen = new Set();
+  t.players = t.players.filter(p => { const k = nkey(p.name); if (!k || seen.has(k)) return false; seen.add(k); return true; });
+  const ros = [...(S.roster || [])];
+  t.players.forEach(p => { if (!ros.some(r => nkey(r) === nkey(p.name))) ros.push(p.name); });
+  const n = t.players.length;
   const sel = new Set(t.players.map(p => nkey(p.name)));
   const sch = SCHED[schedKey(n, t.variant)];
   const plan = n < 3 ? '' : `${n} giocatori · ${sch ? sch.length : 2} turni`;
