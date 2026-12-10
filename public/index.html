@@ -241,6 +241,8 @@ table.nar th,table.nar td{padding-right:2rem}
 .rost:first-of-type{margin-top:0}
 .rp{display:inline-flex;border:1.5px solid var(--line2);border-radius:999px;overflow:hidden}
 .rp button{border:0;border-radius:0;min-height:34px;padding:.2em .8em;background:transparent;text-transform:none;letter-spacing:0;font-size:.85rem}
+.rp button.x.lt{font-size:.7rem;text-transform:uppercase;letter-spacing:.06em}
+.rp button.x.lon{opacity:1;font-weight:700}
 .rp button.x{padding:.2em .6em;border-left:1px solid var(--line);opacity:.7}
 .rp.on{background:var(--accent);border-color:var(--accent)}
 .rp.on button{color:var(--accent-ink)}
@@ -288,6 +290,13 @@ body.big .timer.over .time span{display:block}
 #sync{position:fixed;left:.7rem;bottom:.6rem;z-index:40;padding:.2rem .6rem;font-size:.72rem;background:var(--deep,#05030f);color:var(--muted,#9a93c0);border:1px solid currentColor;opacity:.85;pointer-events:none}
 #sync:empty{display:none}
 #sync.bad{color:#ff6b4a;opacity:1}
+
+details.late{margin-top:.8rem}
+details.late summary{cursor:pointer;font-size:.8rem;color:var(--muted,#8b86ab);list-style:none;display:inline-block;opacity:.8}
+details.late summary::-webkit-details-marker{display:none}
+details.late summary::before{content:'+ ';}
+details.late[open] summary::before{content:'– ';}
+details.late summary:hover{opacity:1;text-decoration:underline}
 </style>
 </head>
 <body>
@@ -530,7 +539,12 @@ function standings() {
 function makeRounds(players, variant) {
   const sch = SCHED[schedKey(players.length, variant)];
   if (!sch) { players.forEach(p => { p.letter = ''; }); return drawTables(players, 2); }
-  shuffle(players.map(p => p.id)).forEach((id, i) => { players.find(p => p.id === id).letter = 'ABCDEFGH'[i]; });
+  const all = 'ABCDEFGH'.slice(0, players.length), first = sch[0].join('');
+  const free = shuffle([...all].filter(l => !first.includes(l)));          // posti di chi al turno 1 guarda
+  const late = shuffle(players.filter(p => p.late)).slice(0, free.length);
+  late.forEach((p, i) => { p.letter = free[i]; });
+  const rest = shuffle([...all].filter(l => !late.some(p => p.letter === l)));
+  shuffle(players.filter(p => !late.includes(p))).forEach((p, i) => { p.letter = rest[i]; });
   const L = l => players.find(p => p.letter === l).id;
   return sch.map(tbls => { const tables = tbls.map(sl => [...sl].map(L)); return {closed: false, tables, res: tables.map(() => newRes())}; });
 }
@@ -709,14 +723,18 @@ function vPrep() {
   const n = t.players.length;
   const sel = new Set(t.players.map(p => nkey(p.name)));
   const sch = SCHED[schedKey(n, t.variant)];
-  const plan = n < 3 ? '' : `${n} giocatori · ${sch ? sch.length : 2} turni`;
+  const byeN = sch ? n - sch[0].join('').length : 0;
+  const lateOf = r => !!(t.players.find(p => nkey(p.name) === nkey(r)) || {}).late;
+  const nLate = t.players.filter(p => p.late).length;
+  const plan = n < 3 ? '' : `${n} giocatori · ${sch ? sch.length : 2} turni` + (byeN ? ` · al turno 1 ${byeN === 1 ? 'guarda 1 giocatore' : 'guardano ' + byeN + ' giocatori'}` : '') + (nLate > byeN ? ` · troppi ritardatari: ${nLate - byeN} giocheranno comunque` : '');
   return `<datalist id="place-dl">${placeList().map(v => `<option value="${esc(v)}">`).join('')}</datalist><div class="card active"><h2>Nuovo torneo</h2>
     <div class="grid fields">
       <div><label for="f-tplace">Luogo</label><input id="f-tplace" data-f="tplace" list="place-dl" value="${esc(t.place || '')}" maxlength="50" placeholder="facoltativo"></div>
       <div><label for="f-tname">Nome</label><input id="f-tname" data-f="tname" value="${esc(t.name)}" maxlength="50" placeholder="facoltativo"></div>
       <div><label for="f-tdate">Data</label><input id="f-tdate" data-f="tdate" type="date" value="${esc(t.date)}"></div>
     </div>
-    <div class="rost">${ros.length ? ros.map(r => `<span class="rp ${sel.has(nkey(r)) ? 'on' : ''}"><button data-act="tpTog" data-n="${esc(r)}" aria-pressed="${sel.has(nkey(r))}">${esc(r)}</button></span>`).join('') : ''}</div>
+    <div class="rost">${ros.length ? ros.map(r => `<span class="rp ${sel.has(nkey(r)) ? 'on' : ''}"><button data-act="tpTog" data-n="${esc(r)}" aria-pressed="${sel.has(nkey(r))}">${esc(r)}</button>}</span>`).join('') : ''}</div>
+    ${byeN > 0 && n >= 3 ? `<details class="late" ${nLate ? 'open' : ''}><summary>Qualcuno arriva tardi?${nLate ? ` · ${nLate}` : ''}</summary><div class="rost" style="margin-top:.5rem">${t.players.map(p => `<span class="rp ${p.late ? 'on' : ''}"><button data-act="tpLate" data-n="${esc(p.name)}" aria-pressed="${!!p.late}">${esc(p.name)}</button></span>`).join('')}</div><div class="small muted" style="margin-top:.4rem">Segnato così, sta fuori al turno 1.</div></details>` : ''}
     <div class="row" style="margin-top:.8rem"><input id="tp-new" maxlength="200" placeholder="Nuovo giocatore" style="flex:1;min-width:12rem"><button data-act="tpAdd">Aggiungi</button></div>
     ${n === 6 ? `<div style="margin-top:1rem;max-width:26rem"><label for="f-var">Formato</label><select id="f-var" data-f="variant"><option value="std" ${t.variant !== 'fast' ? 'selected' : ''}>Standard · 3 turni</option><option value="fast" ${t.variant === 'fast' ? 'selected' : ''}>Veloce · 2 turni</option></select></div>` : ''}
     <p class="small muted" style="margin:1rem 0 0">${plan}</p>
@@ -735,7 +753,7 @@ function vTorneo() {
 
   t.rounds.forEach((r, ri) => {
     const w = watchers(ri), wtxt = w.length ? `<div class="small muted" style="margin-top:.3rem">Guardano: ${w.map(p => esc(p.name)).join(', ')}</div>` : '';
-    const lineup = r.tables.map((tb, ti) => `<div><span class="muted">Tavolo ${ti + 1}:</span> ${tb.map(id => esc(pn(id))).join(' · ')}</div>`).join('');
+    const lineup = r.tables.map((tb, ti) => `<div><span class="muted">Tavolo ${ti + 1}:</span> ${tb.map(id => esc(pn(id))).join(' · ')}</div>`).join('') + (() => { const out = t.players.filter(p => !r.tables.some(tb => tb.includes(p.id))); return out.length ? `<div><span class="muted">A riposo:</span> ${out.map(p => esc(p.name) + (ri === 0 && p.late ? ' (arriva tardi)' : '')).join(' · ')}</div>` : ''; })();
     if (r.closed) {
       html += `<div class="card"><div class="row between"><h2>Turno ${ri + 1} <span class="muted small">chiuso</span></h2>
         ${ri === cur - 1 ? `<button class="sm ghost" data-act="reopen">Riapri</button>` : ''}</div>
@@ -852,6 +870,7 @@ document.addEventListener('click', e => {
     t.rounds = makeRounds(t.players, t.variant); t.started = true; t.tbk = {}; save(); render();
   }
   else if (a === 'tpBack') { if (anyInput()) return; t.started = false; t.rounds = []; t.tbk = {}; t.players.forEach(p => { p.letter = ''; }); save(); render(); }
+  else if (a === 'tpLate') { const p = t.players.find(x => nkey(x.name) === nkey(b.dataset.n)); if (p) { p.late = !p.late; save(); render(); } }
   else if (a === 'tpTog') {
     const k = nkey(b.dataset.n), i = t.players.findIndex(p => nkey(p.name) === k);
     if (i >= 0) t.players.splice(i, 1); else t.players.push({id: uid(), name: b.dataset.n});
