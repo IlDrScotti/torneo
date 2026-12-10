@@ -21,14 +21,15 @@ const digest = async t => new Uint8Array(await crypto.subtle.digest('SHA-256', n
 
 async function isAdmin(req, env) {
   if (!env.ADMIN_PASSWORD) return false;
-  const [a, b] = await Promise.all([digest(req.headers.get('x-pass') || ''), digest(String(env.ADMIN_PASSWORD))]);
+  // spazi e a-capo ai bordi (tipici del copia-incolla) non contano, da nessuna delle due parti
+  const [a, b] = await Promise.all([digest((req.headers.get('x-pass') || '').trim()), digest(String(env.ADMIN_PASSWORD).trim())]);
   let diff = 0;
   for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
   return diff === 0;
 }
 
 async function load(env) {
-  return (await env.DB.get('state', 'json')) || {rev: 0, history: SEED, tour: null};
+  return (await env.DB.get('state', 'json')) || {rev: 0, history: SEED, tour: null, roster: []};
 }
 
 export default {
@@ -42,6 +43,7 @@ export default {
       }
       // protetto: lettura e scrittura dello stato completo
       if (pathname === '/api/admin') {
+        if (!env.ADMIN_PASSWORD) return json({error: 'nopass'}, 503);   // il Secret non esiste sul Worker
         if (!(await isAdmin(req, env))) {
           await new Promise(r => setTimeout(r, 700));   // rallenta i tentativi a vuoto
           return json({error: 'password'}, 401);
@@ -52,7 +54,8 @@ export default {
           const cur = await load(env);
           if (typeof body.rev !== 'number' || body.rev !== cur.rev) return json({error: 'conflict', ...cur}, 409);
           if (!Array.isArray(body.history) || !body.tour || typeof body.tour !== 'object') return json({error: 'bad'}, 400);
-          const next = {rev: cur.rev + 1, history: body.history, tour: body.tour};
+          const roster = Array.isArray(body.roster) ? body.roster.filter(x => typeof x === 'string').slice(0, 200) : (cur.roster || []);
+          const next = {rev: cur.rev + 1, history: body.history, tour: body.tour, roster};
           const text = JSON.stringify(next);
           if (text.length > 2_000_000) return json({error: 'too big'}, 413);
           await env.DB.put('state', text);
