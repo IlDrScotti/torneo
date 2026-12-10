@@ -229,6 +229,16 @@ html[data-theme="ed2"]{
 
 /* impostazioni */
 .rost{display:flex;flex-wrap:wrap;gap:.45rem}
+input:not([type=checkbox]),select{height:44px;box-sizing:border-box}
+input[type=date]{-webkit-appearance:none;appearance:none;display:block;line-height:1.2}
+.row>input:not([type=checkbox])~button{align-self:stretch}
+.fields+.rost{margin-top:1rem}
+table.tx th,table.tx td{text-align:left!important}
+table.nar{width:22rem!important;max-width:100%}
+textarea{resize:vertical;line-height:1.45}
+table.nar th,table.nar td{padding-right:2rem}
+.rost+.row{margin-top:.8rem}
+.rost:first-of-type{margin-top:0}
 .rp{display:inline-flex;border:1.5px solid var(--line2);border-radius:999px;overflow:hidden}
 .rp button{border:0;border-radius:0;min-height:34px;padding:.2em .8em;background:transparent;text-transform:none;letter-spacing:0;font-size:.85rem}
 .rp button.x{padding:.2em .6em;border-left:1px solid var(--line);opacity:.7}
@@ -717,7 +727,7 @@ function vSetup() {
   <div class="card"><h2>Regolamento</h2>
     <div class="small">
       <p style="margin-top:0">Ognuno gioca 2 partite. Vince chi fa più punti.</p>
-      <div class="scroll"><table><thead><tr><th>Giocatori</th><th>Turni</th><th>Tavoli</th></tr></thead><tbody>
+      <div class="scroll"><table class="tx"><thead><tr><th>Giocatori</th><th>Turni</th><th>Tavoli</th></tr></thead><tbody>
         <tr><td>4</td><td>2</td><td>un tavolo da 4, stessi giocatori</td></tr>
         <tr><td>5</td><td>3</td><td>un tavolo alla volta (4, poi 3, poi 3): gli altri guardano</td></tr>
         <tr><td>6</td><td>3</td><td>un tavolo da 4 alla volta, due guardano</td></tr>
@@ -725,7 +735,7 @@ function vSetup() {
         <tr><td>7</td><td>2</td><td>un tavolo da 4 e uno da 3 in contemporanea</td></tr>
         <tr><td>8</td><td>2</td><td>due tavoli da 4 in contemporanea</td></tr>
       </tbody></table></div>
-      <div class="scroll" style="margin-top:.8rem"><table><thead><tr><th></th><th>Tavolo da 4</th><th>Tavolo da 3</th></tr></thead><tbody>
+      <div class="scroll" style="margin-top:.8rem"><table class="tx nar"><thead><tr><th></th><th>Tavolo da 4</th><th>Tavolo da 3</th></tr></thead><tbody>
         ${[1, 2, 3, 4].map(k => `<tr><td>${k}°</td><td>${PTS[4][k]}</td><td>${PTS[3][k] ?? '—'}</td></tr>`).join('')}
       </tbody></table></div>
       <p>Parità: scontro diretto, poi accordo, poi sorteggio. Sanzione per spite play o collusione: 0 punti.</p>
@@ -737,7 +747,7 @@ function vSetup() {
       <div><label for="i-name">Nome</label><input id="i-name" maxlength="50"></div>
       <div><label for="i-rounds">Turni giocati</label><input id="i-rounds" type="number" min="1" max="3" value="2" inputmode="numeric"></div>
     </div>
-    <label for="i-rows" style="margin-top:.8rem">Classifica</label><textarea id="i-rows" rows="7" style="width:100%;background:#0e0c08;border:1px solid var(--line);border-radius:8px;padding:.5em .7em;color:inherit;font:inherit" placeholder="Billy: 8 pt&#10;Andy: 7 pt"></textarea>
+    <label for="i-rows" style="margin-top:.8rem">Classifica</label><textarea id="i-rows" rows="6" placeholder="Billy: 8 pt&#10;Andy: 7 pt"></textarea>
     <div class="row" style="margin-top:.6rem"><button class="pri" data-act="importNight">Aggiungi all'albo</button></div>
   </div>
   <div class="card"><h2>Server</h2>
