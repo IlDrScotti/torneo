@@ -326,6 +326,19 @@ details.late summary:hover{opacity:1;text-decoration:underline}
 [data-theme="ed2"] .ord.first{background:var(--ink);color:var(--paper);border-color:var(--ink)}
 
 @media (prefers-reduced-motion:reduce){#drawfx,.dfx-s.on{animation:none}}
+
+.seats{display:grid;grid-template-columns:1fr 1fr;gap:.9rem .8rem;margin-top:.8rem}
+.seat{position:relative;margin:0!important;padding:.9rem .7rem .7rem;border:1.5px solid var(--line2);align-content:start;min-width:0}
+.seat{grid-row:var(--r,auto);grid-column:var(--c,auto)}
+.seat.first{border-color:var(--accent);border-width:2.5px}
+.seat .sn{position:absolute;top:-.75rem;left:.6rem;min-width:1.5rem;height:1.5rem;display:grid;place-items:center;padding:0 .35rem;background:var(--deep);border:1.5px solid currentColor;border-radius:999px;font:700 .8rem var(--sans);color:var(--muted)}
+.seat.first .sn{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+[data-theme="ed2"] .seat .sn{background:var(--paper);color:var(--ink)}
+[data-theme="ed2"] .seat.first .sn{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.seat .elrow input.tn,.prow.seat .elrow input.tn{width:3.6rem;padding:.25em .2em}
+.seat .elrow select{font-size:.8rem;padding-right:1.2rem}
+.seat .pp{font-size:1.3rem}
+@media (max-width:560px){.seats{grid-template-columns:1fr}.seat{grid-row:auto;grid-column:auto}}
 </style>
 </head>
 <body>
@@ -739,20 +752,22 @@ function gameInfo(r, res) {
 const END = {normale: 'Vittoria normale', combo: 'Combo o effetto', tempo: 'Tempo scaduto', concessione: 'Concessione'};
 function tform(r, ti, ids, res) {
   const n = ids.length, ok = validRes(ids, res), lo = res.draw ? 2 : 1;
-  return `<div class="table-card"><h3>Tavolo ${+ti + 1} · da ${n}</h3>${ids.map(id => {
+  const seatIds = res.order && res.order.length === n && res.order.every(x => ids.includes(x)) ? res.order : ids;
+  const SPOT = n === 4 ? [['1', '1'], ['1', '2'], ['2', '2'], ['2', '1']] : n === 3 ? [['1', '1'], ['1', '2'], ['2', '1 / span 2']] : null;   // in senso orario
+  return `<div class="table-card"><h3>Tavolo ${+ti + 1} · da ${n}</h3><div class="seats">${seatIds.map((id, i) => {
     const pos = res.pos[id] || '';
     const pp = ok ? gpts(n, res, id) : null;
-    return `<div class="prow"><span class="pn">${esc(pn(id))}</span>
+    return `<div class="prow seat ${res.order && i === 0 ? 'first' : ''}"${SPOT ? ` style="--r:${SPOT[i][0]};--c:${SPOT[i][1]}"` : ''}>${res.order ? `<span class="sn">${i + 1}</span>` : ''}<span class="pn">${esc(pn(id))}</span>
       <select data-f="pos" data-r="${r}" data-t="${ti}" data-id="${id}" aria-label="Piazzamento di ${esc(pn(id))}"><option value="">—</option>${Array.from({length: n}, (_, i) => `<option value="${lo + i}" ${pos === lo + i ? 'selected' : ''}>${lo + i}°</option>`).join('')}</select>
-      <label class="bn"><input type="checkbox" data-f="pen" data-r="${r}" data-t="${ti}" data-id="${id}" ${res.pen[id] ? 'checked' : ''}> Sanzione: 0 punti</label>
+      <label class="bn"><input type="checkbox" data-f="pen" data-r="${r}" data-t="${ti}" data-id="${id}" ${res.pen[id] ? 'checked' : ''}> Sanzione</label>
       <span class="pp">${pp !== null ? '+' + pp : ''}</span>
       <input class="cmd" data-f="cmd" autocomplete="off" data-r="${r}" data-t="${ti}" data-id="${id}" value="${esc((res.cmd || {})[id] || '')}" placeholder="Comandante" maxlength="60" aria-label="Comandante di ${esc(pn(id))}">
-      <div class="elrow"><select class="elim" data-f="elim" data-r="${r}" data-t="${ti}" data-id="${id}" aria-label="Eliminato da"><option value="">Eliminato da…</option>${ids.filter(o => o !== id).map(o => `<option value="${o}" ${(res.elim || {})[id] === o ? 'selected' : ''}>${esc(pn(o))}</option>`).join('')}</select><input class="tn" data-f="elimT" type="number" min="1" max="99" inputmode="numeric" data-r="${r}" data-t="${ti}" data-id="${id}" value="${(res.elimT || {})[id] || ''}" placeholder="Turno" aria-label="Turno dell'eliminazione"></div></div>`;
-  }).join('')}
+      <div class="elrow"><select class="elim" data-f="elim" data-r="${r}" data-t="${ti}" data-id="${id}" aria-label="Eliminato da"><option value="">Eliminato da</option>${ids.filter(o => o !== id).map(o => `<option value="${o}" ${(res.elim || {})[id] === o ? 'selected' : ''}>${esc(pn(o))}</option>`).join('')}</select><input class="tn" data-f="elimT" type="number" min="1" max="99" inputmode="numeric" data-r="${r}" data-t="${ti}" data-id="${id}" value="${(res.elimT || {})[id] || ''}" placeholder="Turno" aria-label="Turno dell'eliminazione"></div></div>`;
+  }).join('')}</div>
     <label class="bn" style="display:flex;margin-top:.8rem"><input type="checkbox" data-f="drawres" data-r="${r}" data-t="${ti}" ${res.draw ? 'checked' : ''}> Pareggio: nessun 1° posto</label>
     <div style="margin-top:.7rem"><div class="elrow"><select data-f="end" data-r="${r}" data-t="${ti}" aria-label="Come è finita"><option value="">Come è finita…</option>${Object.entries(END).map(([v, l]) => `<option value="${v}" ${res.end === v ? 'selected' : ''}>${l}</option>`).join('')}</select><input class="tn" data-f="endT" type="number" min="1" max="99" inputmode="numeric" data-r="${r}" data-t="${ti}" value="${res.endT || ''}" placeholder="Turno" aria-label="Turno di fine partita"></div></div>
     <div class="row" style="margin-top:.6rem"><button type="button" class="sm ghost" data-act="order" data-r="${r}" data-t="${ti}">${res.order ? 'Risorteggia ordine' : 'Sorteggia ordine'}</button></div>
-    ${res.order ? `<div class="ordl">${res.order.map((id, i) => `<span class="ord ${i === 0 ? 'first' : ''}"><b>${i + 1}</b>${esc(pn(id))}</span>`).join('')}</div>` : ''}
+    ${res.order ? `<div class="small muted" style="margin-top:.5rem">Posti in senso orario: gioca per primo il n. 1.</div>` : ''}
     ${ok ? '' : `<p class="muted small" style="margin-bottom:0">${resHint(ids, res)}</p>`}</div>`;
 }
 
@@ -803,7 +818,7 @@ function vTorneo() {
     <div class="muted small">${t.players.length} giocatori · ${NR} ${NR === 1 ? 'turno' : 'turni'}</div></div>
     <div class="row">${locked ? '' : `<button data-act="draw">Risorteggia</button><button class="ghost" data-act="tpBack">Cambia giocatori</button>`}<button class="danger ghost" data-act="trash">Elimina serata</button></div></div>
     <div style="margin-top:.8rem"><input data-f="tnote" value="${esc(t.note || '')}" maxlength="140" placeholder="Nota della serata (facoltativo)" aria-label="Nota della serata"></div>
-    ${locked && dropEligible().length ? `<details class="late"><summary>Qualcuno non viene più?</summary><div class="rost" style="margin-top:.5rem">${dropEligible().map(p => `<span class="rp"><button data-act="dropP" data-id="${p.id}">${esc(p.name)}</button></span>`).join('')}</div><div class="small muted" style="margin-top:.4rem">Si toglie e i turni dopo il primo si rifanno a ${t.players.length - 1} giocatori. Il turno 1 resta com'è.</div></details>` : ''}</div>`;
+    ${dropEligible().length ? `<details class="late"><summary>Qualcuno non viene più?</summary><div class="rost" style="margin-top:.5rem">${dropEligible().map(p => `<span class="rp"><button data-act="dropP" data-id="${p.id}">${esc(p.name)}</button></span>`).join('')}</div><div class="small muted" style="margin-top:.4rem">Si toglie e i turni dopo il primo si rifanno a ${t.players.length - 1} giocatori. Il turno 1 resta com'è.</div></details>` : ''}</div>`;
 
   t.rounds.forEach((r, ri) => {
     const w = watchers(ri), wtxt = w.length ? `<div class="small muted" style="margin-top:.3rem">Guardano: ${w.map(p => esc(p.name) + (ri === 0 && p.late ? ' (arriva tardi)' : '')).join(', ')}</div>` : '';
