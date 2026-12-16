@@ -339,6 +339,12 @@ details.late summary:hover{opacity:1;text-decoration:underline}
 .seat .elrow select{font-size:.8rem;padding-right:1.2rem}
 .seat .pp{font-size:1.3rem}
 @media (max-width:560px){.seats{grid-template-columns:1fr}.seat{grid-row:auto;grid-column:auto}}
+
+.dfx-g.seats{grid-template-columns:repeat(2,minmax(8rem,11.5rem));gap:1.3rem 1.4rem;justify-content:center}
+.dfx-g.seats h3{grid-column:1/-1;grid-row:1}
+.dfx-g.seats .dfx-s{width:100%;max-width:none;margin:0;padding:1.9rem .6rem 1.6rem;font-size:1.6rem;justify-self:center}
+.dfx-g.seats .dfx-s[style*="span 2"]{width:calc(50% - .7rem)}
+.dfx-g.seats .dfx-s::before{top:.5rem}
 </style>
 </head>
 <body>
@@ -962,7 +968,7 @@ document.addEventListener('click', e => {
   else if (a === 'order') {
     if (fxBusy) return;
     const ri = b.dataset.r, ti = b.dataset.t, ids = tIds(+ri, +ti), ord = shuffle(ids);
-    revealDraw('Chi inizia', [{label: 'Ordine di turno', names: ord.map(pn), num: true}], ids.map(pn), () => { getRes(ri, ti).order = ord; save(); render(); });
+    revealDraw('Chi inizia', [{label: 'Ordine di turno', names: ord.map(pn), num: true, seats: ord.length === 3 || ord.length === 4}], ids.map(pn), () => { getRes(ri, ti).order = ord; save(); render(); });
   }
   else if (a === 'closeRound') {
     const ri = +b.dataset.r, r = t.rounds[ri];
@@ -1173,7 +1179,7 @@ function revealDraw(title, groups, pool, done) {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches || localStorage.getItem('mtg-nofx')) { done(); return; }
   fxBusy = true;
   const el = document.createElement('div'); el.id = 'drawfx'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', title);
-  el.innerHTML = `<div class="dfx-in"><h2>${esc(title)}</h2><div class="dfx-groups">${groups.map(g => `<div class="dfx-g ${g.num ? 'num' : ''}"><h3>${esc(g.label)}</h3>${g.names.map(() => '<div class="dfx-s"><span>…</span></div>').join('')}</div>`).join('')}</div><div class="dfx-skip">Tocca per saltare</div></div>`;
+  el.innerHTML = `<div class="dfx-in"><h2>${esc(title)}</h2><div class="dfx-groups">${groups.map(g => `<div class="dfx-g ${g.num ? 'num' : ''} ${g.seats ? 'seats' : ''}"><h3>${esc(g.label)}</h3>${g.names.map((_, i) => { const sp = g.seats ? (g.names.length === 4 ? [[2, '1'], [2, '2'], [3, '2'], [3, '1']] : [[2, '1'], [2, '2'], [3, '1 / span 2']])[i] : null; return `<div class="dfx-s"${sp ? ` style="grid-row:${sp[0]};grid-column:${sp[1]}"` : ''}><span>…</span></div>`; }).join('')}</div>`).join('')}</div><div class="dfx-skip">Tocca per saltare</div></div>`;
   document.body.appendChild(el);
   const slots = [...el.querySelectorAll('.dfx-s')], finals = groups.flatMap(g => g.names);
   const step = Math.min(460, 3800 / finals.length);
