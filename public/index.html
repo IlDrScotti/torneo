@@ -585,48 +585,130 @@ function standings() {
 }
 
 
-// sorteggio delle lettere e calendario dei tavoli (regolamento, sez. 2); oltre 8 giocatori, tavoli casuali da 3-4
-function makeRounds(players, variant) {
-  const sch = SCHED[schedKey(players.length, variant)];
-  if (!sch) { players.forEach(p => { p.letter = ''; }); return drawTables(players, 2); }
-  const all = 'ABCDEFGH'.slice(0, players.length), first = sch[0].join('');
-  players.forEach(p => { p.letter = ''; });
-  const free = shuffle([...all].filter(l => !first.includes(l)));          // posti di chi al turno 1 guarda
-  const lates = shuffle(players.filter(p => p.late));
-  lates.slice(0, free.length).forEach((p, i) => { p.letter = free[i]; });   // chi può, sta fuori al turno 1
-  const grp = lates.slice(free.length);                                     // gli altri ritardatari: tutti allo stesso tavolo
-  if (grp.length > 1) {
-    const tbl = [...sch[0]].filter(t => t.length >= grp.length).sort((a, b) => a.length - b.length)[0] || [...sch[0]].sort((a, b) => b.length - a.length)[0];
-    shuffle([...tbl]).slice(0, grp.length).forEach((l, i) => { grp[i].letter = l; });
+// ---------- calendario e sorteggio ----------
+// quanti turni e che tavoli: dal regolamento (sez. 2). Chi sta a quale tavolo lo decide il sorteggio, turno per turno.
+const shapeOf = (n, variant) => { const sch = SCHED[schedKey(n, variant)]; return sch ? sch.map(r => r.map(t => t.length)) : [tableSizes(n), tableSizes(n)]; };
+const placeholder = () => ({closed: false, pending: true, tables: [], res: []});
+const isPending = r => !r.tables || r.tables.length === 0;
+const resHasInput = x => Object.keys(x.pos).length || Object.keys(x.pen).length || Object.keys(x.cmd || {}).length || Object.keys(x.elim || {}).length || x.endT || x.draw || x.end || (x.order || []).length;
+const roundHasInput = r => r.closed || r.res.some(resHasInput);
+const pkey = (a, b) => a < b ? a + '|' + b : b + '|' + a;
+// quante volte (pesate: le serate recenti contano di più) due giocatori hanno già giocato allo stesso tavolo
+function pairHist() {
+  const m = {};
+  const nights = (S.history || []).filter(h => (h.games || []).length).sort((a, b) => (a.date || '').localeCompare(b.date || '') || (a.ts || 0) - (b.ts || 0));
+  nights.forEach((h, i) => {
+    const w = Math.pow(.8, nights.length - 1 - i);
+    h.games.forEach(g => { const nm = g.p.map(x => nkey(x.n)); for (let a = 0; a < nm.length; a++) for (let b = a + 1; b < nm.length; b++) { const k = pkey(nm[a], nm[b]); m[k] = (m[k] || 0) + w; } });
+  });
+  return m;
+}
+const histPairCost = (hist, a, b) => 4 * (hist[pkey(nkey(pn(a)), nkey(pn(b)))] || 0);
+// prova tante divisioni a caso in tavoli; sceglie con una probabilità che scende col costo (come lo shuffle di Spotify:
+// le combinazioni già viste si evitano di solito, ma non sempre). temp alto = più casuale, basso = quasi sempre la migliore
+function pickTables(ids, sizes, cost, iters = 1500, temp = 3) {
+  const cands = [];
+  for (let it = 0; it < iters; it++) {
+    const order = shuffle(ids); let i = 0; const tabs = [];
+    for (const sz of sizes) { tabs.push(order.slice(i, i + sz)); i += sz; }
+    cands.push([tabs, cost(tabs)]);
   }
-  const rest = shuffle([...all].filter(l => !players.some(p => p.letter === l)));
-  shuffle(players.filter(p => !p.letter)).forEach((p, i) => { p.letter = rest[i]; });
-  const L = l => players.find(p => p.letter === l).id;
-  return sch.map(tbls => { const tables = tbls.map(sl => [...sl].map(L)); return {closed: false, tables, res: tables.map(() => newRes())}; });
+  const mn = Math.min(...cands.map(x => x[1]));
+  const w = cands.map(x => Math.exp(-(x[1] - mn) / temp));
+  let r = Math.random() * w.reduce((a, b) => a + b, 0);
+  for (let k = 0; k < cands.length; k++) { r -= w[k]; if (r <= 0) return cands[k][0]; }
+  return cands[0][0];
+}
+// ultimo comandante noto di un giocatore in questa serata
+function lastCmd(id, upTo) {
+  const t = S.tour;
+  for (let i = upTo - 1; i >= 0; i--) {
+    const r = t.rounds[i]; if (!r || isPending(r)) continue;
+    const ti = r.tables.findIndex(tb => tb.includes(id)); if (ti < 0) continue;
+    const res = r.res[ti], c = (res.cmd || {})[id];
+    if (c) return {n: c, ci: (res.ci || {})[id]};
+  }
+  return null;
+}
+const freshRes = (tables, k) => tables.map(tb => { const r = newRes(); tb.forEach(id => { const c = lastCmd(id, k); if (c) { r.cmd[id] = c.n; if (c.ci !== undefined && c.ci !== null) r.ci[id] = c.ci; } }); return r; });
+
+// turno 1: chi guarda (i ritardatari per primi), poi i tavoli, senza ripetere gli incroci delle ultime serate
+function firstRound(players, variant) {
+  const sizes = shapeOf(players.length, variant)[0], seats = sizes.reduce((a, b) => a + b, 0), nb = players.length - seats;
+  const lates = shuffle(players.filter(p => p.late));
+  const benched = lates.slice(0, nb);
+  shuffle(players.filter(p => !benched.includes(p) && !p.late)).slice(0, nb - benched.length).forEach(p => benched.push(p));
+  const playing = players.filter(p => !benched.includes(p)), grp = new Set(playing.filter(p => p.late).map(p => p.id)), hist = pairHist();
+  const cost = tabs => {
+    let c = 0;
+    tabs.forEach(tb => { for (let x = 0; x < tb.length; x++) for (let y = x + 1; y < tb.length; y++) c += histPairCost(hist, tb[x], tb[y]); });
+    if (grp.size > 1) {   // i ritardatari che devono giocare stanno tutti allo stesso tavolo, il più piccolo possibile
+      const cnt = tabs.map(tb => tb.filter(id => grp.has(id)).length), top = Math.max(...cnt), ti = cnt.indexOf(top);
+      c += 500 * (grp.size - top) + 15 * Math.max(0, tabs[ti].length - grp.size);
+    }
+    return c;
+  };
+  const tables = pickTables(playing.map(p => p.id), sizes, cost, 1500, 5);
+  return {closed: false, tables, res: freshRes(tables, 0)};
+}
+function makeRounds(players, variant) {
+  players.forEach(p => { p.letter = ''; });
+  const shape = shapeOf(players.length, variant);
+  return [firstRound(players, variant)].concat(shape.slice(1).map(placeholder));
+}
+// turno successivo, sorteggiato dai risultati: i vincitori dei tavoli si ritrovano insieme, poi tavoli di forza simile,
+// pochi rimatch, pochi incroci già visti nelle serate precedenti. Ogni giocatore fa comunque 2 partite.
+function buildNext(ri) {
+  const t = S.tour, shape = shapeOf(t.players.length, t.variant), k = ri + 1;
+  if (k >= t.rounds.length) return null;
+  const played = {}, sum = {}, cntS = {}, met = new Set();
+  t.rounds.forEach(r => { if (!r.closed) return; r.res.forEach((res, ti) => {
+    const ids = r.tables[ti], lo = res.draw ? 2 : 1;
+    ids.forEach(id => { played[id] = (played[id] || 0) + 1; const sv = ids.length > 1 ? Math.min(1, Math.max(0, ((res.pos[id] || lo) - lo) / (ids.length - 1))) : 0; sum[id] = (sum[id] || 0) + sv; cntS[id] = (cntS[id] || 0) + 1; });
+    for (let a = 0; a < ids.length; a++) for (let b = a + 1; b < ids.length; b++) met.add(pkey(ids[a], ids[b]));
+  }); });
+  const strength = id => cntS[id] ? sum[id] / cntS[id] : .5;     // 0 = ha vinto, 1 = ultimo
+  const need = id => 2 - (played[id] || 0), remaining = shape.length - k;
+  const forced = t.players.filter(p => need(p.id) >= remaining);
+  const optional = shuffle(t.players.filter(p => need(p.id) > 0 && need(p.id) < remaining)).sort((a, b) => strength(b.id) - strength(a.id));
+  let sizes = shape[k].slice(); const seats = sizes.reduce((a, b) => a + b, 0);
+  let playing = forced.concat(optional.slice(0, Math.max(0, seats - forced.length))).map(p => p.id);
+  if (playing.length !== seats) { const extra = t.players.filter(p => !playing.includes(p.id) && need(p.id) > 0).map(p => p.id); playing = playing.concat(extra).slice(0, seats); if (playing.length !== seats) sizes = tableSizes(playing.length); }
+  const prev = t.rounds[ri], winners = [];
+  prev.res.forEach((res, ti) => { const ids = prev.tables[ti]; const lo = res.draw ? 2 : 1; const w = ids.filter(id => res.pos[id] === lo); if (w.length === 1 && playing.includes(w[0])) winners.push(w[0]); });
+  const hist = pairHist();
+  const cost = tabs => {
+    let c = 0;
+    tabs.forEach(tb => {
+      let mn = 1, mx = 0;
+      for (let x = 0; x < tb.length; x++) for (let y = x + 1; y < tb.length; y++) c += (met.has(pkey(tb[x], tb[y])) ? 60 : 0) + histPairCost(hist, tb[x], tb[y]);
+      tb.forEach(id => { mn = Math.min(mn, strength(id)); mx = Math.max(mx, strength(id)); });
+      c += 40 * (mx - mn);
+    });
+    if (winners.length > 1) c += 600 * (winners.length - Math.max(...tabs.map(tb => tb.filter(id => winners.includes(id)).length)));
+    return c;
+  };
+  const tables = pickTables(playing, sizes, cost, 2500, 6);
+  tables.sort((a, b) => a.reduce((x, id) => x + strength(id), 0) / a.length - b.reduce((x, id) => x + strength(id), 0) / b.length);   // il tavolo dei migliori per primo
+  const together = winners.length > 1 && tables.some(tb => winners.every(w => tb.includes(w)));
+  return {closed: false, tables, res: freshRes(tables, k), why: together ? 'I vincitori del turno precedente siedono allo stesso tavolo.' : ''};
 }
 // sorteggia i tavoli di tutti i turni: prova molte combinazioni e tiene quella con meno avversari ripetuti
-// un giocatore che non viene più: se non ha ancora giocato, si toglie e si rigenerano i turni dopo il primo
+// un giocatore che non viene più: se non ha ancora giocato, si toglie e i turni dopo il primo si rifanno per il nuovo numero
 function dropEligible() {
-  const t = S.tour; if (!t.started || !t.rounds.length) return [];
-  const sch = SCHED[schedKey(t.players.length - 1, t.variant)]; if (!sch) return [];
-  const r0 = t.rounds[0], sizes = a => a.map(x => x.length).sort().join();
-  if (sizes(r0.tables) !== sizes(sch[0])) return [];
+  const t = S.tour; if (!t.started || !t.rounds.length || isPending(t.rounds[0]) || t.players.length - 1 < 3) return [];
+  const r0 = t.rounds[0], a = r0.tables.map(x => x.length).sort().join(), b = shapeOf(t.players.length - 1, t.variant)[0].slice().sort().join();
+  if (a !== b) return [];
   return t.players.filter(p => !r0.tables.some(tb => tb.includes(p.id)));
 }
 function dropPlayer(id) {
-  const t = S.tour, p = t.players.find(x => x.id === id);
-  if (!p || !dropEligible().some(x => x.id === id)) return false;
-  if (t.rounds.slice(1).some(r => r.closed || r.res.some(x => Object.keys(x.pos).length || Object.keys(x.pen).length || Object.keys(x.cmd || {}).length || Object.keys(x.elim || {}).length || x.end || x.endT))) return false;
+  const t = S.tour;
+  if (!dropEligible().some(x => x.id === id)) return false;
+  if (t.rounds.slice(1).some(roundHasInput)) return false;
   t.players = t.players.filter(x => x.id !== id);
-  const sch = SCHED[schedKey(t.players.length, t.variant)], r0 = t.rounds[0];
-  const all = 'ABCDEFGH'.slice(0, t.players.length), used = new Set();
-  const tabs = sch[0].map(l => [...l]).sort((a, b) => b.length - a.length), played = r0.tables.map(tb => tb).sort((a, b) => b.length - a.length);
-  tabs.forEach((letters, i) => played[i].forEach((pid, k) => { t.players.find(x => x.id === pid).letter = letters[k]; used.add(letters[k]); }));
-  const rest = shuffle(all.split('').filter(l => !used.has(l)));
-  t.players.filter(x => !r0.tables.some(tb => tb.includes(x.id))).forEach((x, i) => { x.letter = rest[i]; });
-  const L = l => t.players.find(x => x.letter === l).id;
-  t.rounds = [r0].concat(sch.slice(1).map(tbls => { const tables = tbls.map(sl => [...sl].map(L)); return {closed: false, tables, res: tables.map(() => newRes())}; }));
+  t.rounds = [t.rounds[0]].concat(shapeOf(t.players.length, t.variant).slice(1).map(placeholder));
   t.tbk = {};
+  if (t.rounds[0].closed) { const nx = buildNext(0); if (nx) t.rounds[1] = nx; }
   return true;
 }
 function drawTables(players, nRounds) {
@@ -844,11 +926,13 @@ function vTorneo() {
           [...ids].sort((a, b) => res.pos[a] - res.pos[b]).map(id => `${res.pos[id]}° <strong>${esc(pn(id))}</strong>${(res.cmd || {})[id] ? ` <span class="muted">(${esc(res.cmd[id])})</span>` : ''} ${gpts(ids.length, res, id)}${res.pen[id] ? '·sanz.' : ''}`).join(' · ') + (res.end || res.endT ? ` <span class="muted">· ${[res.end ? END[res.end].toLowerCase() : '', res.endT ? 'al turno ' + res.endT : ''].filter(Boolean).join(' ')}</span>` : '') + (res.order ? ` <span class="muted">· inizia ${esc(pn(res.order[0]))}</span>` : '') + (() => { const g = gameInfo(r, res); return (g.dur ? ` <span class="muted">· ${Math.max(1, Math.round(g.dur / 60))} min</span>` : '') + (g.tu ? ' <span class="muted">· tempo scaduto</span>' : ''); })() + '</div>'; }).join('')}${wtxt}</div>`;
     } else if (ri === cur) {
       const allOk = r.res.every((res, ti) => validRes(tIds(ri, ti), res));
-      html += `<div class="card active"><h2>Turno ${ri + 1} in corso</h2>
+      html += `<div class="card active"><h2>Turno ${ri + 1} in corso</h2>${r.why ? `<div class="small muted" style="margin:-.4rem 0 .8rem">${esc(r.why)}</div>` : ''}
         <div class="grid">${r.res.map((res, ti) => tform(ri, ti, tIds(ri, ti), res)).join('')}</div>${wtxt}
         <div class="row" style="margin-top:1rem"><button class="pri" data-act="closeRound" data-r="${ri}" ${allOk ? '' : 'disabled'}>Chiudi turno ${ri + 1}</button></div></div>`;
     } else {
-      html += `<div class="card locked"><h2>Turno ${ri + 1}</h2><div class="small">${lineup}</div>${wtxt}</div>`;
+      html += isPending(r)
+        ? `<div class="card locked"><h2>Turno ${ri + 1}</h2><div class="small">Si sorteggia alla chiusura del turno ${ri}, in base ai risultati.</div></div>`
+        : `<div class="card locked"><h2>Turno ${ri + 1}</h2><div class="small">${lineup}</div>${wtxt}</div>`;
     }
   });
 
@@ -897,6 +981,7 @@ function vSetup() {
   <div class="card"><h2>Regolamento</h2>
     <div class="small">
       <p style="margin-top:0">Ognuno gioca 2 partite. Vince chi fa più punti.</p>
+      <p>Il turno 1 si sorteggia evitando gli incroci delle serate precedenti. Dal turno 2 i tavoli si sorteggiano in base ai risultati: i vincitori dei tavoli siedono insieme, poi tavoli di forza simile e pochi rimatch. Con 5 e 6 giocatori i migliori del turno 1 giocano l'ultimo turno. Il comandante di ognuno resta quello del turno prima.</p>
       <div class="scroll"><table class="tx"><thead><tr><th>Giocatori</th><th>Turni</th><th>Tavoli</th></tr></thead><tbody>
         <tr><td>4</td><td>2</td><td>un tavolo da 4, stessi giocatori</td></tr>
         <tr><td>5</td><td>3</td><td>un tavolo alla volta (4, poi 3, poi 3): gli altri guardano</td></tr>
@@ -980,9 +1065,27 @@ document.addEventListener('click', e => {
   }
   else if (a === 'closeRound') {
     const ri = +b.dataset.r, r = t.rounds[ri];
-    if (r.res.every((res, ti) => validRes(tIds(ri, ti), res))) { r.closed = true; r.closedAt = Date.now(); r.dur = r.startedAt ? Math.round((r.closedAt - r.startedAt) / 1000) : null; save(); render(); window.scrollTo(0, 0); }
+    if (fxBusy || !r.res.every((res, ti) => validRes(tIds(ri, ti), res))) return;
+    r.closed = true; r.closedAt = Date.now(); r.dur = r.startedAt ? Math.round((r.closedAt - r.startedAt) / 1000) : null;
+    const nxt = buildNext(ri);
+    const finish = () => { if (nxt) t.rounds[ri + 1] = nxt; save(); render(); window.scrollTo(0, 0); };
+    if (nxt) {
+      const out = t.players.filter(p => !nxt.tables.some(tb => tb.includes(p.id)));
+      const groups = nxt.tables.map((tb, i) => ({label: 'Tavolo ' + (i + 1), names: tb.map(pn)}));
+      if (out.length) groups.push({label: 'A riposo', names: out.map(p => p.name)});
+      revealDraw(`Sorteggio del turno ${ri + 2}`, groups, t.players.map(p => p.name), finish);
+    } else finish();
   }
-  else if (a === 'reopen') { const i = curRound() - 1; if (i >= 0) { t.rounds[i].closed = false; t.tbk = {}; } save(); render(); }
+  else if (a === 'reopen') {
+    const i = curRound() - 1;
+    if (i >= 0) {
+      const nx = t.rounds[i + 1];
+      if (nx && !isPending(nx) && roundHasInput(nx)) { alert('Il turno successivo ha già dei dati: non si può riaprire questo.'); return; }
+      t.rounds[i].closed = false; t.tbk = {};
+      for (let j = i + 1; j < t.rounds.length; j++) t.rounds[j] = placeholder();   // il turno dopo si risorteggia con i nuovi risultati
+    }
+    save(); render();
+  }
   else if (a === 'qualify') { const g = standings().cutTie || []; g.forEach(x => t.tbk[x.id] = x.id === b.dataset.id ? 1 : 0); save(); render(); }
   else if (a === 'drawcut') { const g = standings().cutTie || []; shuffle(g).forEach((x, i) => t.tbk[x.id] = g.length - i); save(); render(); }
   else if (a === 'archive') { if (allClosed() && !standings().cutTie) archiveNight(); }
