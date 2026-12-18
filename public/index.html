@@ -863,7 +863,6 @@ function tform(r, ti, ids, res) {
     <label class="bn" style="display:flex;margin-top:.8rem"><input type="checkbox" data-f="drawres" data-r="${r}" data-t="${ti}" ${res.draw ? 'checked' : ''}> Pareggio: nessun 1° posto</label>
     <div style="margin-top:.7rem"><div class="elrow"><select data-f="end" data-r="${r}" data-t="${ti}" aria-label="Come è finita"><option value="">Come è finita…</option>${Object.entries(END).map(([v, l]) => `<option value="${v}" ${res.end === v ? 'selected' : ''}>${l}</option>`).join('')}</select><input class="tn" data-f="endT" type="number" min="1" max="99" inputmode="numeric" data-r="${r}" data-t="${ti}" value="${res.endT || ''}" placeholder="Turno" aria-label="Turno di fine partita"></div></div>
     <div class="row" style="margin-top:.6rem"><button type="button" class="sm ghost" data-act="order" data-r="${r}" data-t="${ti}">${res.order ? 'Risorteggia ordine' : 'Sorteggia ordine'}</button></div>
-    ${res.order ? `<div class="small muted" style="margin-top:.5rem">Posti in senso orario: gioca per primo il n. 1.</div>` : ''}
     ${ok ? '' : `<p class="muted small" style="margin-bottom:0">${resHint(ids, res)}</p>`}</div>`;
 }
 
@@ -890,7 +889,7 @@ function vPrep() {
   const byeN = sch ? n - sch[0].join('').length : 0;
   const lateOf = r => !!(t.players.find(p => nkey(p.name) === nkey(r)) || {}).late;
   const nLate = t.players.filter(p => p.late).length;
-  const plan = n < 3 ? '' : `${n} giocatori · ${sch ? sch.length : 2} turni` + (byeN ? ` · al turno 1 ${byeN === 1 ? 'guarda 1 giocatore' : 'guardano ' + byeN + ' giocatori'}` : '') + (nLate > byeN && nLate - byeN > 1 ? ' · i ritardatari senza posto a riposo siedono allo stesso tavolo' : '');
+  const plan = n < 3 ? '' : `${n} giocatori · ${sch ? sch.length : 2} turni` + (byeN ? ` · al turno 1 ${byeN === 1 ? 'guarda 1 giocatore' : 'guardano ' + byeN + ' giocatori'}` : '');
   return `<datalist id="place-dl">${placeList().map(v => `<option value="${esc(v)}">`).join('')}</datalist><div class="card active"><h2>Nuovo torneo</h2>
     <div class="grid fields">
       <div><label for="f-tplace">Luogo</label><input id="f-tplace" data-f="tplace" list="place-dl" value="${esc(t.place || '')}" maxlength="50" placeholder="facoltativo"></div>
@@ -898,7 +897,7 @@ function vPrep() {
       <div><label for="f-tdate">Data</label><input id="f-tdate" data-f="tdate" type="date" value="${esc(t.date)}"></div>
     </div>
     <div class="rost">${ros.length ? ros.map(r => `<span class="rp ${sel.has(nkey(r)) ? 'on' : ''}"><button data-act="tpTog" data-n="${esc(r)}" aria-pressed="${sel.has(nkey(r))}">${esc(r)}</button></span>`).join('') : ''}</div>
-    ${sch && (byeN > 0 || sch[0].length > 1) && n >= 3 ? `<details class="late" ${nLate ? 'open' : ''}><summary>Qualcuno arriva tardi?${nLate ? ` · ${nLate}` : ''}</summary><div class="rost" style="margin-top:.5rem">${t.players.map(p => `<span class="rp ${p.late ? 'on' : ''}"><button data-act="tpLate" data-n="${esc(p.name)}" aria-pressed="${!!p.late}">${esc(p.name)}</button></span>`).join('')}</div><div class="small muted" style="margin-top:.4rem">${byeN > 0 ? 'Chi è segnato sta fuori al turno 1 (se c\'è posto); gli altri ritardatari siedono insieme.' : 'Al turno 1 giocano tutti: i ritardatari vengono messi allo stesso tavolo, il resto è casuale.'}</div></details>` : ''}
+    ${sch && (byeN > 0 || sch[0].length > 1) && n >= 3 ? `<details class="late" ${nLate ? 'open' : ''}><summary>Qualcuno arriva tardi?${nLate ? ` · ${nLate}` : ''}</summary><div class="rost" style="margin-top:.5rem">${t.players.map(p => `<span class="rp ${p.late ? 'on' : ''}"><button data-act="tpLate" data-n="${esc(p.name)}" aria-pressed="${!!p.late}">${esc(p.name)}</button></span>`).join('')}</div></details>` : ''}
     <div class="row" style="margin-top:.8rem"><input id="tp-new" maxlength="200" placeholder="Nuovo giocatore" style="flex:1;min-width:12rem"><button data-act="tpAdd">Aggiungi</button></div>
     ${n === 6 ? `<div style="margin-top:1rem;max-width:26rem"><label for="f-var">Formato</label><select id="f-var" data-f="variant"><option value="std" ${t.variant !== 'fast' ? 'selected' : ''}>Standard · 3 turni</option><option value="fast" ${t.variant === 'fast' ? 'selected' : ''}>Veloce · 2 turni</option></select></div>` : ''}
     <p class="small muted" style="margin:1rem 0 0">${plan}</p>
@@ -926,12 +925,12 @@ function vTorneo() {
           [...ids].sort((a, b) => res.pos[a] - res.pos[b]).map(id => `${res.pos[id]}° <strong>${esc(pn(id))}</strong>${(res.cmd || {})[id] ? ` <span class="muted">(${esc(res.cmd[id])})</span>` : ''} ${gpts(ids.length, res, id)}${res.pen[id] ? '·sanz.' : ''}`).join(' · ') + (res.end || res.endT ? ` <span class="muted">· ${[res.end ? END[res.end].toLowerCase() : '', res.endT ? 'al turno ' + res.endT : ''].filter(Boolean).join(' ')}</span>` : '') + (res.order ? ` <span class="muted">· inizia ${esc(pn(res.order[0]))}</span>` : '') + (() => { const g = gameInfo(r, res); return (g.dur ? ` <span class="muted">· ${Math.max(1, Math.round(g.dur / 60))} min</span>` : '') + (g.tu ? ' <span class="muted">· tempo scaduto</span>' : ''); })() + '</div>'; }).join('')}${wtxt}</div>`;
     } else if (ri === cur) {
       const allOk = r.res.every((res, ti) => validRes(tIds(ri, ti), res));
-      html += `<div class="card active"><h2>Turno ${ri + 1} in corso</h2>${r.why ? `<div class="small muted" style="margin:-.4rem 0 .8rem">${esc(r.why)}</div>` : ''}
+      html += `<div class="card active"><h2>Turno ${ri + 1} in corso</h2>
         <div class="grid">${r.res.map((res, ti) => tform(ri, ti, tIds(ri, ti), res)).join('')}</div>${wtxt}
         <div class="row" style="margin-top:1rem"><button class="pri" data-act="closeRound" data-r="${ri}" ${allOk ? '' : 'disabled'}>Chiudi turno ${ri + 1}</button></div></div>`;
     } else {
       html += isPending(r)
-        ? `<div class="card locked"><h2>Turno ${ri + 1}</h2><div class="small">Si sorteggia alla chiusura del turno ${ri}, in base ai risultati.</div></div>`
+        ? `<div class="card locked"><h2>Turno ${ri + 1}</h2></div>`
         : `<div class="card locked"><h2>Turno ${ri + 1}</h2><div class="small">${lineup}</div>${wtxt}</div>`;
     }
   });
@@ -981,7 +980,7 @@ function vSetup() {
   <div class="card"><h2>Regolamento</h2>
     <div class="small">
       <p style="margin-top:0">Ognuno gioca 2 partite. Vince chi fa più punti.</p>
-      <p>Il turno 1 si sorteggia evitando gli incroci delle serate precedenti. Dal turno 2 i tavoli si sorteggiano in base ai risultati: i vincitori dei tavoli siedono insieme, poi tavoli di forza simile e pochi rimatch. Con 5 e 6 giocatori i migliori del turno 1 giocano l'ultimo turno. Il comandante di ognuno resta quello del turno prima.</p>
+      <p>Dal turno 2 i tavoli si sorteggiano dai risultati: i vincitori dei tavoli siedono insieme.</p>
       <div class="scroll"><table class="tx"><thead><tr><th>Giocatori</th><th>Turni</th><th>Tavoli</th></tr></thead><tbody>
         <tr><td>4</td><td>2</td><td>un tavolo da 4, stessi giocatori</td></tr>
         <tr><td>5</td><td>3</td><td>un tavolo alla volta (4, poi 3, poi 3): gli altri guardano</td></tr>
